@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/TestResults/
+.env
+.vs/
+*.user
+*.log
+artifacts/
+.cache/
+*.tsbuildinfo

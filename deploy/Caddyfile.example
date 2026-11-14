@@ -1,0 +1,6 @@
+# Add this independent site block to the EXISTING Caddy configuration after review.
+# Replace the hostname; leave all existing site blocks unchanged.
+orders.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:5080
+}

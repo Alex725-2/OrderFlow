@@ -1,0 +1,6 @@
+# Normalize text files to LF in the index and working tree.
+* text=auto eol=lf
+
+# Windows command scripts require CRLF when checked out.
+*.bat text eol=crlf
+*.cmd text eol=crlf

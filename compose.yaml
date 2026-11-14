@@ -1,0 +1,102 @@
+name: orderflow
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+x-app-env: &app-env
+  ConnectionStrings__Database: "Host=postgres;Database=orderflow;Username=orderflow;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+  RabbitMq__Host: rabbitmq
+  RabbitMq__Username: orderflow
+  RabbitMq__Password: "${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}"
+  DOTNET_GCHeapHardLimit: "0x10000000"
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: orderflow
+      POSTGRES_USER: orderflow
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    networks: [backend]
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderflow -d orderflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: *logging
+  rabbitmq:
+    image: rabbitmq:4.1-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: orderflow
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}"
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit vm_memory_high_watermark {absolute,201326592} disk_free_limit 536870912"
+    volumes: ["rabbitmq-data:/var/lib/rabbitmq", "./deploy/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro"]
+    hostname: orderflow-rabbitmq
+    networks: [backend]
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    logging: *logging
+  migrate:
+    image: orderflow-api:local
+    build: { context: ., target: api, args: { PROJECT: OrderFlow.Api } }
+    command: ["--migrate"]
+    environment: *app-env
+    networks: [backend]
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+    mem_limit: 256m
+    logging: *logging
+  api:
+    image: orderflow-api:local
+    build: { context: ., target: api, args: { PROJECT: OrderFlow.Api } }
+    environment:
+      <<: *app-env
+      ASPNETCORE_ENVIRONMENT: Production
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    networks: [backend, frontend]
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+    logging: *logging
+  worker:
+    build: { context: ., target: worker, args: { PROJECT: OrderFlow.Worker } }
+    environment: *app-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    networks: [backend]
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+    logging: *logging
+  web:
+    build: { context: frontend }
+    ports: ["127.0.0.1:5080:8080"]
+    depends_on: [api]
+    networks: [frontend]
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health/ready || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+volumes:
+  postgres-data:
+  rabbitmq-data:
+networks:
+  backend: { internal: true }
+  frontend:
