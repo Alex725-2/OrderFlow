@@ -55,6 +55,7 @@ public sealed class IntegrationTests
     {
         var b = Host.CreateApplicationBuilder(); b.Configuration.AddInMemoryCollection(Settings());
         b.Logging.ClearProviders();
+        b.Logging.AddSimpleConsole();
         b.Services.AddOrderDatabase(b.Configuration);
         b.Services.AddOrderRedis(b.Configuration);
         b.Services.AddOrderWorkerMessaging(b.Configuration);

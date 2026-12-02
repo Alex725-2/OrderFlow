@@ -28,11 +28,15 @@ public static class ServiceSetup
     }
     public static void ConfigureRabbit(this IRabbitMqBusFactoryConfigurator bus, IConfiguration config)
     {
-        // Издатель объявляет надёжные привязки и на пустом брокере до первого запуска Worker.
+        // Издатель объявляет очереди и их обменники при публикации.
         bus.Publish<OrderCreated>(p => p.BindQueue("orderflow-inventory", "orderflow-inventory", _ => { }));
         bus.Publish<InventoryReserved>(p => p.BindQueue("orderflow-payment", "orderflow-payment", _ => { }));
         bus.Publish<Fault<OrderCreated>>(p => p.BindQueue("orderflow-inventory-fault", "orderflow-inventory-fault", _ => { }));
         bus.Publish<Fault<InventoryReserved>>(p => p.BindQueue("orderflow-payment-fault", "orderflow-payment-fault", _ => { }));
+        // BindQueue привязывает очередь к указанному exchange. Имя exchange
+        // публикации должно совпадать, в том числе у отложенного сообщения.
+        bus.Message<OrderCacheInvalidationRequested>(m => m.SetEntityName(CacheInvalidationQueue));
+        bus.Message<DeferredOrderCacheInvalidation>(m => m.SetEntityName(CacheInvalidationDelayQueue));
         bus.Publish<OrderCacheInvalidationRequested>(p => p.BindQueue(CacheInvalidationQueue, CacheInvalidationQueue, q =>
             q.SetQueueArgument("x-overflow", "reject-publish")));
         bus.Publish<DeferredOrderCacheInvalidation>(p => p.BindQueue(CacheInvalidationDelayQueue, CacheInvalidationDelayQueue, q => {

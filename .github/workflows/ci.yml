@@ -36,10 +36,10 @@ jobs:
       - run: dotnet ef database update --project src/OrderFlow.Infrastructure
         env:
           ConnectionStrings__Database: ${{ env.TEST_DATABASE }}
-      - run: dotnet test --no-build -c Release --filter 'Category=Integration' --logger 'trx;LogFileName=messaging.trx'
-        env: { ORDERFLOW_INTEGRATION: "1" }
       - run: dotnet test --no-build -c Release --filter 'Category=RedisIntegration' --logger 'trx;LogFileName=redis.trx'
         env: { ORDERFLOW_REDIS_INTEGRATION: "1", TEST_REDIS_CONNECTION: "127.0.0.1:6379" }
+      - run: dotnet test --no-build -c Release --filter 'Category=Integration' --logger 'trx;LogFileName=messaging.trx'
+        env: { ORDERFLOW_INTEGRATION: "1" }
       - run: npm ci && npm test && npm run build
         working-directory: frontend
       - run: docker compose build

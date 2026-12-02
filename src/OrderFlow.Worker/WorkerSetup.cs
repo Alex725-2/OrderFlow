@@ -1,7 +1,6 @@
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using OrderFlow.Contracts;
 using OrderFlow.Infrastructure;
 
 namespace OrderFlow.Worker;
@@ -32,9 +31,9 @@ public static class WorkerSetup
                     endpoint.Durable = true;
                     endpoint.AutoDelete = false;
                     endpoint.SetQueueArgument("x-overflow", "reject-publish");
-                    // Отложенное сообщение приходит через DLX, минуя прямую привязку к его типу.
+                    // Основное событие публикуется в exchange этого endpoint,
+                    // а отложенное попадает в него только через DLX.
                     endpoint.ConfigureConsumeTopology = false;
-                    endpoint.Bind<OrderCacheInvalidationRequested>();
                     endpoint.UseMessageRetry(retry => {
                         retry.Handle<Exception>(OrderCacheInvalidationConsumer.IsTransient);
                         retry.Interval(OrderCacheInvalidationConsumer.RetryCount, TimeSpan.FromSeconds(2));
