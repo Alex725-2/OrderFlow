@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowRight, ArrowUpRight, Box, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Database, GitBranch, Layers3, LayoutDashboard, LoaderCircle, Plus, Radio, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Workflow, X, XCircle, Zap } from 'lucide-react';
 import { api } from './api';
+import RedisDashboard from './RedisDashboard';
 import { money, scenarioLabel, statusLabel } from './types';
 import type { Dashboard, Order, OrderPage, Product, Scenario, Status } from './types';
 import { ru, time, dateTime, shortTime, eventLabel } from './locales/ru';
@@ -9,8 +10,11 @@ import './styles.css';
 
 
 function Badge({ status }: { status: Status }) { return <span className={`badge ${status}`}><i />{statusLabel(status)}</span>; }
+const isRedisPath = () => /^\/redis\/?$/.test(window.location.pathname);
+
 function App() {
   const [view, setView] = useState<'orders' | 'architecture'>('orders');
+  const [redisView, setRedisView] = useState(isRedisPath);
   const [products, setProducts] = useState<Product[]>([]);
   const [data, setData] = useState<OrderPage>({ items: [], total: 0, page: 1, pageSize: 10 });
   const [stats, setStats] = useState<Dashboard | null>(null);
@@ -23,8 +27,22 @@ function App() {
   const [error, setError] = useState('');
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const syncRoute = () => setRedisView(isRedisPath());
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  }, []);
+
+  function navigate(next: 'orders' | 'architecture' | 'redis') {
+    const showRedis = next === 'redis';
+    if (showRedis !== isRedisPath()) window.history.pushState(null, '', showRedis ? '/redis' : '/');
+    setRedisView(showRedis);
+    if (next !== 'redis') setView(next);
+  }
+
   useEffect(() => { selectedId.current = selected?.id ?? null; }, [selected?.id]);
   useEffect(() => {
+    if (redisView) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
@@ -43,7 +61,7 @@ function App() {
     }
     void sync();
     return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
-  }, [page, filter, refresh]);
+  }, [page, filter, refresh, redisView]);
   async function openOrder(order: Order) {
     selectedId.current = order.id; setSelected(order);
     try { const detail = await api<Order>(`/orders/${order.id}`); if (selectedId.current === order.id) setSelected(detail); }
@@ -51,13 +69,21 @@ function App() {
   }
   return <div className="app-shell">
     <aside className="sidebar">
-      <a href="#" className="brand" aria-label={ru.home} onClick={() => setView('orders')}><span className="brand-mark"><Workflow size={23}/></span>OrderFlow<span className="brand-dot">®</span></a>
+      <a href="/" className="brand" aria-label={ru.home} onClick={event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault(); navigate('orders');
+      }}><span className="brand-mark"><Workflow size={23}/></span>OrderFlow<span className="brand-dot">®</span></a>
       <div className="workspace"><span className="workspace-icon">O</span><div>{ru.workspaceName}<small>{ru.publicSandbox}</small></div><span className="sandbox-dot"/></div>
       <span className="nav-caption">{ru.workspaceCaption}</span>
-      <nav><button className={view === 'orders' ? 'active' : ''} onClick={() => setView('orders')}><LayoutDashboard size={18}/>{ru.overview}<span className="nav-count">01</span></button><button className={view === 'architecture' ? 'active' : ''} onClick={() => setView('architecture')}><GitBranch size={18}/>{ru.howItWorks}<ArrowUpRight size={14} className="push"/></button></nav>
+      <nav>
+        <button className={!redisView && view === 'orders' ? 'active' : ''} aria-label={ru.overview} onClick={() => navigate('orders')}><LayoutDashboard size={18}/>{ru.overview}<span className="nav-count">01</span></button>
+        <button className={!redisView && view === 'architecture' ? 'active' : ''} aria-label={ru.howItWorks} onClick={() => navigate('architecture')}><GitBranch size={18}/>{ru.howItWorks}<ArrowUpRight size={14} className="push"/></button>
+        <button className={redisView ? 'redis-nav active' : 'redis-nav'} aria-label="Мониторинг Redis" aria-current={redisView ? 'page' : undefined} onClick={() => navigate('redis')}><Layers3 size={18}/>Redis</button>
+      </nav>
       <div className="sidebar-bottom"><div className="sandbox-card"><ShieldCheck size={21}/><strong>{ru.safePlace}</strong><p>{ru.sandboxDescription}</p><span>{ru.freeDemo} <ArrowUpRight size={14}/></span></div><div className="sidebar-footer"><span className="avatar">OF</span><div>{ru.demoName}<small>{ru.demoTagline}</small></div><span className="version">v1.0</span></div></div>
     </aside>
-    <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{view === 'orders' ? ru.overview : ru.architecture}</strong></div><span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span></header>
+    <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{redisView ? 'Redis' : view === 'orders' ? ru.overview : ru.architecture}</strong></div>{!redisView && <span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span>}</header>
+    {redisView ? <div className="content"><RedisDashboard /></div> : <>
     <div className="content"><div className="page-heading"><div><div className="eyebrow">{ru.eyebrow}</div><h1>{view === 'orders' ? ru.ordersHeading : ru.architectureHeading}</h1><p>{view === 'orders' ? ru.ordersSubtitle : ru.architectureSubtitle}</p></div><button className="primary" onClick={() => setCreating(true)}><Plus size={17}/>{ru.createOrder}</button></div>
     {error && <div className="error-banner" role="alert"><XCircle size={18}/><span>{error} {ru.checkServices}</span><button onClick={() => setRefresh(v => v + 1)}>{ru.retry}</button></div>}
     {view === 'architecture' ? <Architecture/> : <>
@@ -74,9 +100,9 @@ function App() {
     {!loading && !data.items.length && <div className="empty"><span className="empty-icon"><ShoppingBag size={27}/></span><h3>{filter ? ru.noMatchingOrders : ru.firstOrder}</h3><p>{filter ? ru.tryFilter : ru.chooseProduct}</p><button className="secondary" onClick={() => setCreating(true)}><Plus size={15}/>{ru.createAnOrder}</button></div>}
     <div className="table-footer"><span>{data.total ? ru.showing((page - 1) * 10 + 1, Math.min(page * 10, data.total), data.total) : ru.noOrders}<span className="retention"> · {ru.retention}</span></span><div><button className="icon-button" aria-label={ru.previousPage} disabled={page === 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={16}/></button><span>{page}</span><button className="icon-button" aria-label={ru.nextPage} disabled={page * 10 >= data.total} onClick={() => setPage(p => p + 1)}><ChevronRight size={16}/></button></div></div></section>
     <div className="learning-grid"><article><span className="learning-icon"><Database size={20}/></span><div><h3>{ru.outboxHeading}</h3><p>{ru.outboxDescription}</p><button onClick={() => setView('architecture')}>{ru.understandOutbox} <ArrowRight size={14}/></button></div></article><article><span className="learning-icon purple"><SlidersHorizontal size={20}/></span><div><h3>{ru.failuresHeading}</h3><p>{ru.failuresDescription}</p><button onClick={() => setCreating(true)}>{ru.tryFailure} <ArrowRight size={14}/></button></div></article></div></>}
-    <footer className="main-footer"><span><Workflow size={14}/> {ru.footer}</span><span>.NET 8 <b>·</b> PostgreSQL <b>·</b> RabbitMQ <b>·</b> React</span></footer></div></main>
-    {creating && <CreateOrder products={products} close={() => setCreating(false)} created={o => { setCreating(false); setPage(1); setFilter(''); setRefresh(v => v + 1); void openOrder(o); }}/ >}
-    {selected && <OrderDetail order={selected} close={() => { selectedId.current = null; setSelected(null); }}/ >}
+    <footer className="main-footer"><span><Workflow size={14}/> {ru.footer}</span><span>.NET 8 <b>·</b> PostgreSQL <b>·</b> RabbitMQ <b>·</b> React</span></footer></div></>}</main>
+    {!redisView && creating && <CreateOrder products={products} close={() => setCreating(false)} created={o => { setCreating(false); setPage(1); setFilter(''); setRefresh(v => v + 1); void openOrder(o); }}/ >}
+    {!redisView && selected && <OrderDetail order={selected} close={() => { selectedId.current = null; setSelected(null); }}/ >}
   </div>;
 }
 function useDialog(close: () => void) {

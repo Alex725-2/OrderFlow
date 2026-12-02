@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OrderFlow.Infrastructure;
+using OrderFlow.Infrastructure.Caching;
 using OrderFlow.Worker;
 using Xunit;
 
@@ -19,9 +20,11 @@ public sealed class ConfigurationTests
             ["RabbitMq:Username"] = "configuration_only", ["RabbitMq:Password"] = "not_a_real_secret"
         });
         builder.Services.AddOrderDatabase(builder.Configuration);
+        builder.Services.AddOrderRedis(builder.Configuration);
         builder.Services.AddOrderWorkerMessaging(builder.Configuration);
         using var host = builder.Build();
         var bus = host.Services.GetRequiredService<IBus>();
         Assert.Equal("rabbitmq", bus.Address.Scheme);
+        Assert.NotNull(host.Services.GetRequiredService<OrderCacheInvalidator>());
     }
 }

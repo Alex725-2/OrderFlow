@@ -1,46 +1,43 @@
-# Testing
+# Тестирование
 
-## Fast local checks (no Docker)
+## Быстрые проверки
 
 ```powershell
-dotnet restore
-dotnet build -c Release --no-restore
-dotnet test -c Release --no-build --filter 'Category!=Integration'
-Set-Location frontend
+dotnet build
+dotnet test --filter 'Category!=Integration&Category!=RedisIntegration'
+cd frontend
 npm.cmd ci
 npm.cmd test
 npm.cmd run build
 ```
 
-`dotnet test` without the filter also discovers the infrastructure tests and reports them skipped until enabled. Unit tests cover validation, immutable catalog pricing calculations, status transitions, repeat-safe business steps, and all simulator failure paths.
+Без фильтра xUnit обнаружит также интеграционные тесты. Они пропускаются, пока инфраструктура явно не включена. Frontend-тесты проверяют HTTP-клиент, локализацию, рендер Redis, изменение накопительных счётчиков и остановку polling.
 
-## Real integration suite
+## PostgreSQL и RabbitMQ
 
-Requires dedicated PostgreSQL 16 and RabbitMQ instances with no other consumers. The suite never substitutes SQLite, EF InMemory, or in-memory messaging. Use an empty test database and isolated broker; tests leave synthetic records behind and create the standard `orderflow-*` queues. Do not run against a shared development worker or public demo.
+Подготовьте пустую отдельную БД PostgreSQL 16 и отдельный RabbitMQ 4.1 без других consumers. Тесты создают заказы, удаляют старые записи и используют стандартные имена очередей. Не подключайте к ним рабочий Worker.
+
+Задайте `TEST_DATABASE`, `TEST_RABBIT_HOST`, `TEST_RABBIT_USER`, `TEST_RABBIT_PASSWORD` для тестовых экземпляров. Затем выполните:
 
 ```powershell
-$env:TEST_DATABASE='Host=localhost;Database=orderflow_test;Username=orderflow;Password=YOUR_TEST_PASSWORD'
-$env:TEST_RABBIT_HOST='localhost'
-$env:TEST_RABBIT_USER='YOUR_TEST_USER'
-$env:TEST_RABBIT_PASSWORD='YOUR_TEST_BROKER_PASSWORD'
-$env:ConnectionStrings__Database=$env:TEST_DATABASE
+$env:ConnectionStrings__Database = $env:TEST_DATABASE
 dotnet tool restore
 dotnet ef database update --project src/OrderFlow.Infrastructure
-$env:ORDERFLOW_INTEGRATION='1'
-dotnet test -c Release --filter 'Category=Integration' --logger trx
+$env:ORDERFLOW_INTEGRATION = '1'
+dotnet test --filter 'Category=Integration'
 ```
 
-The API uses `WebApplicationFactory`; the worker uses the same messaging registration as production, real consumers and the PostgreSQL consumer outbox. Scenarios poll to a terminal state with a 90-second timeout, assert exact payment attempt counts, and publish a duplicate business message to check history does not repeat. Additional cases check HTTP key replay/conflicts, server validation, rollback of both order and outgoing event, and delivery of a committed outbox message after the publisher starts. Tests run sequentially to avoid queue contention.
+Набор проверяет четыре сценария заказов, rollback/доставку Outbox, HTTP-идемпотентность, retention, отложенную доставку через quorum TTL/DLX. Для отслеживания инвалидаций в этих сценариях используется тестовая замена Redis Store.
 
-GitHub Actions supplies disposable PostgreSQL/RabbitMQ service containers and enables these tests. The Compose build check does not by itself prove a running system; perform the deployment runbook smoke tests before publishing a public demo.
+## Настоящий Redis
 
-## Manual UI checks
+На отдельном Redis 7.4 задайте `TEST_REDIS_CONNECTION` со строкой подключения и выполните:
 
-- Empty, loading, unavailable API and rate-limited states.
-- Product/quantity total and all four scenario controls.
-- Open details while an order changes; confirm live persisted timeline.
-- Filtering/pagination, long synthetic names, and narrow viewport layouts.
-- Keyboard focus, Escape close, and dialog focus containment.
-- Worker/broker outage recovery using the deployment runbook.
+```powershell
+$env:ORDERFLOW_REDIS_INTEGRATION = '1'
+dotnet test --filter 'Category=RedisIntegration'
+```
 
-No local browser automation or live infrastructure is assumed available.
+Тесты выполняют настоящие Lua-скрипты, проверяют конкурентную инициализацию на двух подключениях, вытеснение маркера через имитацию его потери, смену поколений, TTL, право владения блокировкой и INFO. Тестовый префикc случайный. Очистка ограничена созданными ключами. Испытание вытеснения под давлением памяти требует отдельного теста.
+
+В GitHub Actions оба набора запускаются на одноразовых сервисах. Отдельно проверяется сборка Compose и healthcheck Redis с паролем. На общем VPS выполняйте наборы последовательно, ограничивая ресурсы и удаляя только временный тестовый стек.

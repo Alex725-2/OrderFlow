@@ -8,6 +8,9 @@ namespace OrderFlow.Infrastructure;
 
 public static class ServiceSetup
 {
+    public const string CacheInvalidationQueue = "orderflow-cache-invalidation";
+    private const string CacheInvalidationDelayQueue = "orderflow-cache-invalidation-delay";
+
     public static IServiceCollection AddOrderDatabase(this IServiceCollection services, IConfiguration config)
     {
         var connection = config.GetConnectionString("Database") ?? throw new InvalidOperationException("Set ConnectionStrings__Database.");
@@ -25,12 +28,20 @@ public static class ServiceSetup
     }
     public static void ConfigureRabbit(this IRabbitMqBusFactoryConfigurator bus, IConfiguration config)
     {
-        // Declare durable bindings from the producer as well: the first publication must
-        // survive even if the worker has never started on a fresh broker.
+        // Издатель объявляет надёжные привязки и на пустом брокере до первого запуска Worker.
         bus.Publish<OrderCreated>(p => p.BindQueue("orderflow-inventory", "orderflow-inventory", _ => { }));
         bus.Publish<InventoryReserved>(p => p.BindQueue("orderflow-payment", "orderflow-payment", _ => { }));
         bus.Publish<Fault<OrderCreated>>(p => p.BindQueue("orderflow-inventory-fault", "orderflow-inventory-fault", _ => { }));
         bus.Publish<Fault<InventoryReserved>>(p => p.BindQueue("orderflow-payment-fault", "orderflow-payment-fault", _ => { }));
+        bus.Publish<OrderCacheInvalidationRequested>(p => p.BindQueue(CacheInvalidationQueue, CacheInvalidationQueue, q =>
+            q.SetQueueArgument("x-overflow", "reject-publish")));
+        bus.Publish<DeferredOrderCacheInvalidation>(p => p.BindQueue(CacheInvalidationDelayQueue, CacheInvalidationDelayQueue, q => {
+            q.SetQuorumQueue(1);
+            q.SetQueueArgument("x-message-ttl", TimeSpan.FromSeconds(30));
+            q.SetQueueArgument("x-dead-letter-exchange", CacheInvalidationQueue);
+            q.SetQueueArgument("x-overflow", "reject-publish");
+            q.SetQueueArgument("x-dead-letter-strategy", "at-least-once");
+        }));
         bus.Host(config["RabbitMq:Host"] ?? "localhost", config["RabbitMq:VirtualHost"] ?? "/", h => {
             h.Username(config["RabbitMq:Username"] ?? throw new InvalidOperationException("Set RabbitMq__Username."));
             h.Password(config["RabbitMq:Password"] ?? throw new InvalidOperationException("Set RabbitMq__Password."));

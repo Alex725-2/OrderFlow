@@ -3,9 +3,12 @@ using System.Threading.RateLimiting;
 using MassTransit;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using OrderFlow.Api;
 using OrderFlow.Contracts;
 using OrderFlow.Infrastructure;
+using OrderFlow.Infrastructure.Caching;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
@@ -31,6 +34,7 @@ builder.Services.AddMassTransit(x => {
     x.ConfigureOutbox(producer: true);
     x.UsingRabbitMq((context, cfg) => cfg.ConfigureRabbit(builder.Configuration));
 });
+if (!args.Contains("--migrate")) builder.Services.AddOrderRedis(builder.Configuration);
 var app = builder.Build();
 if (args.Contains("--migrate"))
 {
@@ -56,29 +60,26 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
 app.MapGet("/health/ready", async (OrderDbContext db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
 var api = app.MapGroup("/api").RequireRateLimiting("read");
+api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
 api.MapGet("/products", () => Catalog.Products);
-api.MapGet("/orders", async (OrderDbContext db, int? page, int? pageSize, OrderStatus? status, CancellationToken ct) => {
-    var p = Math.Max(1, page ?? 1);
-    var size = Math.Clamp(pageSize ?? 20, 1, 50);
-    var query = db.Orders.AsNoTracking();
-    if (status.HasValue) query = query.Where(x => x.Status == status);
-    var total = await query.CountAsync(ct);
-    var orders = await query.OrderByDescending(x => x.CreatedAt).Skip((Math.Min(p, 10000) - 1) * size).Take(size).ToListAsync(ct);
-    return Results.Ok(new { items = orders.Select(PublicText.ForDisplay), total, page = p, pageSize = size });
+api.MapGet("/orders", async (OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
+    IOptions<RedisCacheOptions> redis, int? page, int? pageSize, OrderStatus? status, CancellationToken ct) => {
+    var (p, size) = RedisCacheKeys.NormalizeOrdersList(page, pageSize);
+    var response = await cache.GetOrCreateAsync(OrderCacheQuery.OrdersList, keys.OrdersList(p, size, status),
+        TimeSpan.FromSeconds(redis.Value.OrdersListTtlSeconds), token => OrderQueries.ListAsync(db, p, size, status, token), ct);
+    return Results.Ok(response);
 });
-api.MapGet("/orders/{id:guid}", async (Guid id, OrderDbContext db, CancellationToken ct) => {
-    var order = await db.Orders.AsNoTracking().Include(x => x.Events.OrderBy(e => e.Id)).SingleOrDefaultAsync(x => x.Id == id, ct);
-    return order is null ? Results.NotFound() : Results.Ok(PublicText.ForDisplay(order));
+api.MapGet("/orders/{id:guid}", async (Guid id, OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
+    IOptions<RedisCacheOptions> redis, CancellationToken ct) => {
+    var order = await cache.GetOrCreateAsync(OrderCacheQuery.OrderDetails, keys.OrderDetails(id),
+        TimeSpan.FromSeconds(redis.Value.OrderDetailsTtlSeconds), token => OrderQueries.DetailsAsync(db, id, token), ct);
+    return order is null ? Results.NotFound() : Results.Ok(order);
 });
-api.MapGet("/dashboard", async (OrderDbContext db, CancellationToken ct) => {
-    var counts = await db.Orders.GroupBy(x => x.Status).Select(g => new { Status = g.Key, Count = g.Count(), Value = g.Sum(x => x.UnitPrice * x.Quantity) }).ToListAsync(ct);
-    return Results.Ok(new {
-        total = counts.Sum(x => x.Count),
-        processing = counts.Where(x => x.Status is OrderStatus.Pending or OrderStatus.InventoryReserved).Sum(x => x.Count),
-        completed = counts.Where(x => x.Status == OrderStatus.Completed).Sum(x => x.Count),
-        failed = counts.Where(x => x.Status == OrderStatus.Failed).Sum(x => x.Count),
-        revenue = counts.Where(x => x.Status == OrderStatus.Completed).Sum(x => x.Value)
-    });
+api.MapGet("/dashboard", async (OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
+    IOptions<RedisCacheOptions> redis, CancellationToken ct) => {
+    var response = await cache.GetOrCreateAsync(OrderCacheQuery.Dashboard, keys.Dashboard,
+        TimeSpan.FromSeconds(redis.Value.DashboardTtlSeconds), token => OrderQueries.DashboardAsync(db, token), ct);
+    return Results.Ok(response);
 });
 api.MapPost("/orders", async (CreateOrderRequest request, HttpContext http, OrderDbContext db, IPublishEndpoint publisher, ILogger<Program> logger, CancellationToken ct) => {
     var errors = request.Validate();
@@ -93,6 +94,7 @@ api.MapPost("/orders", async (CreateOrderRequest request, HttpContext http, Orde
     order.Record("OrderCreated", PublicText.OrderCreated);
     db.Orders.Add(order);
     await publisher.Publish(new OrderCreated(order.Id), ct);
+    await publisher.Publish(new OrderCacheInvalidationRequested(order.Id), ct);
     try { await db.SaveChangesAsync(ct); }
     catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
     {

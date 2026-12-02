@@ -8,6 +8,9 @@ x-app-env: &app-env
   RabbitMq__Username: orderflow
   RabbitMq__Password: "${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}"
   DOTNET_GCHeapHardLimit: "0x10000000"
+x-redis-env: &redis-env
+  Redis__Enabled: "${REDIS_ENABLED:-false}"
+  Redis__ConnectionString: "${REDIS_CONNECTION_STRING:-redis:6379,password=${REDIS_PASSWORD:-}}"
 services:
   postgres:
     image: postgres:16-alpine
@@ -45,6 +48,37 @@ services:
       timeout: 10s
       retries: 12
     logging: *logging
+  redis:
+    image: redis:7.4.8-alpine
+    profiles: [redis]
+    user: redis
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in
+          ''|*[!A-Za-z0-9]*) echo "Для Redis задайте непустой буквенно-цифровой REDIS_PASSWORD." >&2; exit 1 ;;
+        esac
+        exec redis-server - <<EOF
+        requirepass $$REDIS_PASSWORD
+        save ""
+        appendonly no
+        maxmemory 128mb
+        maxmemory-policy allkeys-lru
+        EOF
+    tmpfs:
+      - /data
+    networks: [backend]
+    restart: unless-stopped
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
   migrate:
     image: orderflow-api:local
     build: { context: ., target: api, args: { PROJECT: OrderFlow.Api } }
@@ -59,7 +93,7 @@ services:
     image: orderflow-api:local
     build: { context: ., target: api, args: { PROJECT: OrderFlow.Api } }
     environment:
-      <<: *app-env
+      <<: [*app-env, *redis-env]
       ASPNETCORE_ENVIRONMENT: Production
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -71,7 +105,8 @@ services:
     logging: *logging
   worker:
     build: { context: ., target: worker, args: { PROJECT: OrderFlow.Worker } }
-    environment: *app-env
+    environment:
+      <<: [*app-env, *redis-env]
     depends_on:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }

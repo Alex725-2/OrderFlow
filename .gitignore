@@ -10,3 +10,6 @@
 artifacts/
 .cache/
 *.tsbuildinfo
+*.docx
+~$*.docx
+~WRL*.tmp
