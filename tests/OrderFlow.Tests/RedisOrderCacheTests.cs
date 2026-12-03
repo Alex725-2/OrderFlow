@@ -116,6 +116,57 @@ public sealed class RedisOrderCacheTests
     }
 
     [Fact]
+    public async Task Demo_modes_keep_metrics_and_restore_cache_after_simulated_failure()
+    {
+        var fixture = new Fixture();
+        Assert.Equal(RedisDemoMode.Enabled, fixture.Cache.Mode);
+        Assert.Equal(42, await fixture.GetAsync(_ => Task.FromResult(42)));
+        Assert.True(fixture.Cache.TrySetMode(RedisDemoMode.Disabled));
+        Assert.Equal("disabled", fixture.Cache.CircuitBreakerState);
+        Assert.Equal(43, await fixture.GetAsync(_ => Task.FromResult(43)));
+        Assert.Equal(0, fixture.Metrics.Snapshot(Query).Errors);
+        Assert.Equal(1, fixture.Store.Reads);
+        Assert.True(fixture.Cache.TrySetMode(RedisDemoMode.SimulatedFailure));
+        for (var i = 0; i < 4; i++)
+            Assert.Equal(43, await fixture.GetAsync(_ => Task.FromResult(43)));
+        Assert.Equal("open", fixture.Cache.CircuitBreakerState);
+        Assert.Equal(1, fixture.Store.Reads);
+        Assert.True(fixture.Cache.TrySetMode(RedisDemoMode.SimulatedFailure));
+        Assert.Equal("open", fixture.Cache.CircuitBreakerState);
+
+        Assert.True(fixture.Cache.TrySetMode(RedisDemoMode.Enabled));
+        Assert.Equal("closed", fixture.Cache.CircuitBreakerState);
+        Assert.Equal(42, await fixture.GetAsync<int>(_ => throw new InvalidOperationException()));
+        var totals = fixture.Metrics.Snapshot(Query);
+        Assert.Equal((1L, 1L, 2L, 3L, 6L), (totals.Hits, totals.Writes, totals.Bypasses, totals.Errors, totals.Loads));
+    }
+
+    [Fact]
+    public async Task Completion_from_previous_mode_cannot_open_current_breaker()
+    {
+        var fixture = new Fixture();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Store.WriteError = new TimeoutException();
+        var pending = fixture.GetAsync(async _ =>
+        {
+            entered.SetResult();
+            await resume.Task;
+            return 42;
+        });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(await Task.Run(() => fixture.Cache.TrySetMode(RedisDemoMode.SimulatedFailure)));
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(43, await fixture.GetAsync(_ => Task.FromResult(43)));
+        resume.SetResult();
+        Assert.Equal(42, await pending);
+        Assert.Equal("closed", fixture.Cache.CircuitBreakerState);
+        Assert.Equal(43, await fixture.GetAsync(_ => Task.FromResult(43)));
+        Assert.Equal("open", fixture.Cache.CircuitBreakerState);
+        Assert.Equal(1, fixture.Metrics.Snapshot(Query).WriteErrors);
+    }
+
+    [Fact]
     public async Task Unavailable_redis_falls_back_to_loader()
     {
         var fixture = new Fixture();

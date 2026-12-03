@@ -1,3 +1,10 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OrderFlow.Infrastructure;
 using OrderFlow.Infrastructure.Caching;
@@ -135,6 +142,65 @@ public sealed class RedisGenerationIntegrationTests
     }
 
     [RedisGenerationFact]
+    public async Task Demo_modes_keep_real_postgresql_available_and_do_not_interrupt_invalidation()
+    {
+        await using var test = new RedisTest();
+        var address = test.Keys.Dashboard;
+        var before = await test.VersionAsync(address);
+        using var factory = new DemoApiFactory(test.Options.Value).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>()));
+        using var client = factory.CreateClient();
+
+        async Task ReadDashboardAsync()
+        {
+            var dashboard = await client.GetFromJsonAsync<JsonElement>("/api/dashboard");
+            Assert.True(dashboard.GetProperty("total").GetInt32() >= 0);
+        }
+
+        async Task SetModeAsync(string mode)
+        {
+            using var response = await client.PutAsJsonAsync("/api/redis/mode", new { mode });
+            response.EnsureSuccessStatusCode();
+        }
+
+        async Task AssertStatsAsync(string mode, string breaker, long hits, long bypasses, long errors, long loads)
+        {
+            var stats = await client.GetFromJsonAsync<JsonElement>("/api/redis/stats");
+            Assert.Equal(mode, stats.GetProperty("mode").GetString());
+            Assert.True(stats.GetProperty("available").GetBoolean());
+            Assert.Equal(breaker, stats.GetProperty("circuitBreaker").GetString());
+            var total = stats.GetProperty("metrics").GetProperty("dashboard");
+            Assert.Equal(hits, total.GetProperty("hits").GetInt64());
+            Assert.Equal(bypasses, total.GetProperty("bypasses").GetInt64());
+            Assert.Equal(errors, total.GetProperty("errors").GetInt64());
+            Assert.Equal(loads, total.GetProperty("postgreSqlLoads").GetInt64());
+        }
+
+        await ReadDashboardAsync();
+        await ReadDashboardAsync();
+        await AssertStatsAsync("enabled", "closed", 1, 0, 0, 1);
+        Assert.NotNull(await test.Store.ReadAsync(before, default));
+
+        await SetModeAsync("disabled");
+        await ReadDashboardAsync();
+        await AssertStatsAsync("disabled", "disabled", 1, 1, 0, 2);
+
+        await SetModeAsync("simulatedFailure");
+        for (var i = 0; i < 4; i++) await ReadDashboardAsync();
+        await AssertStatsAsync("simulatedFailure", "open", 1, 2, 3, 6);
+        await test.InvalidateAsync(null);
+        Assert.Null(await test.Store.ReadAsync(before, default));
+        var current = await test.VersionAsync(address);
+        Assert.NotEqual(before.DataKey, current.DataKey);
+
+        await SetModeAsync("enabled");
+        await ReadDashboardAsync();
+        await ReadDashboardAsync();
+        await AssertStatsAsync("enabled", "closed", 2, 2, 3, 7);
+        Assert.NotNull(await test.Store.ReadAsync(current, default));
+    }
+
+    [RedisGenerationFact]
     public async Task Lua_rejects_late_fill_and_leaves_existing_value_to_expire()
     {
         await using var test = new RedisTest();
@@ -171,6 +237,24 @@ public sealed class RedisGenerationIntegrationTests
         Assert.Null(await test.Store.ReadAsync(current, default));
         await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token);
         Assert.False(await db.KeyExistsAsync(current.DataKey));
+    }
+
+    private sealed class DemoApiFactory(RedisCacheOptions redis) : WebApplicationFactory<Program>
+    {
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Database"] = Environment.GetEnvironmentVariable("TEST_DATABASE")
+                        ?? throw new InvalidOperationException("Задайте TEST_DATABASE для изолированной базы PostgreSQL."),
+                    ["RabbitMq:Username"] = "unused", ["RabbitMq:Password"] = "unused",
+                    ["Redis:Enabled"] = "true", ["Redis:ConnectionString"] = redis.ConnectionString,
+                    ["Redis:KeyPrefix"] = redis.KeyPrefix, ["Redis:DashboardTtlSeconds"] = "60",
+                    ["Redis:OperationTimeoutMs"] = "2000", ["Redis:BypassSeconds"] = "60"
+                }));
+            return base.CreateHost(builder);
+        }
     }
 
     private sealed class RedisTest : IAsyncDisposable

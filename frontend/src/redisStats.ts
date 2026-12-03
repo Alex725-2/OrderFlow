@@ -1,5 +1,11 @@
 import { api } from './api';
 
+export type RedisMode = 'enabled' | 'disabled' | 'simulatedFailure';
+
+export function updateRedisMode(mode: RedisMode) {
+  return api<{ mode: RedisMode }>('/redis/mode', { method: 'PUT', body: JSON.stringify({ mode }) });
+}
+
 export interface RedisMetrics {
   hits: number | null;
   misses: number | null;
@@ -20,6 +26,7 @@ export interface RedisMetrics {
 
 export interface RedisStats {
   enabled: boolean;
+  mode: RedisMode;
   available: boolean | null;
   circuitBreaker: 'disabled' | 'open' | 'closed';
   metricsScope: string;

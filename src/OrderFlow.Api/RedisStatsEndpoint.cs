@@ -5,6 +5,37 @@ namespace OrderFlow.Api;
 
 internal static class RedisStatsEndpoint
 {
+    internal sealed record ModeRequest(string? Mode);
+
+    internal static IResult GetMode(RedisOrderCache cache) => Results.Ok(new { mode = ModeName(cache.Mode) });
+
+    internal static IResult SetMode(ModeRequest request, RedisOrderCache cache)
+    {
+        RedisDemoMode? mode = request.Mode switch
+        {
+            "enabled" => RedisDemoMode.Enabled,
+            "disabled" => RedisDemoMode.Disabled,
+            "simulatedFailure" => RedisDemoMode.SimulatedFailure,
+            _ => null
+        };
+        if (mode is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["mode"] = ["Допустимые режимы Redis: enabled, disabled, simulatedFailure."]
+            }, title: "Некорректный режим Redis.");
+        if (!cache.TrySetMode(mode.Value))
+            return Results.Conflict(new { detail = "Штатное кэширование Redis выключено в конфигурации API." });
+        return Results.Ok(new { mode = ModeName(mode.Value) });
+    }
+
+    private static string ModeName(RedisDemoMode mode) => mode switch
+    {
+        RedisDemoMode.Enabled => "enabled",
+        RedisDemoMode.Disabled => "disabled",
+        RedisDemoMode.SimulatedFailure => "simulatedFailure",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
+
     internal static async Task<IResult> GetAsync(IOptions<RedisCacheOptions> options, RedisDiagnostics diagnostics,
         RedisOrderCache cache, OrderCacheMetrics metrics, CancellationToken cancellationToken)
     {
@@ -14,11 +45,13 @@ internal static class RedisStatsEndpoint
         var ordersList = metrics.Snapshot(OrderCacheQuery.OrdersList);
         var orderDetails = metrics.Snapshot(OrderCacheQuery.OrderDetails);
         var total = OrderCacheSnapshot.Combine([dashboard, ordersList, orderDetails]);
+        var (mode, circuitBreaker) = cache.GetDemoStatus();
         return Results.Ok(new
         {
             enabled = settings.Enabled,
             redis.Available,
-            circuitBreaker = cache.CircuitBreakerState,
+            mode = ModeName(mode),
+            circuitBreaker,
             metricsScope = "api-process",
             cacheInvalidations = (long?)null,
             cacheInvalidationsScope = "worker-process-unavailable",

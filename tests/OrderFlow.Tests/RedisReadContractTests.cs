@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -78,6 +79,45 @@ public sealed class RedisReadContractTests
             Assert.Equal(1, metrics.Snapshot(query).Hits);
             Assert.Equal(0, metrics.Snapshot(query).Loads);
         });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Demo_mode_http_contract_is_global_and_validates_input(bool configured)
+    {
+        using var factory = new TestApiFactory(configured).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.AddSingleton(provider => new RedisConnection(
+                    provider.GetRequiredService<IOptions<RedisCacheOptions>>(),
+                    _ => Task.FromException<StackExchange.Redis.IConnectionMultiplexer>(new TimeoutException())));
+            }));
+        using var first = factory.CreateClient();
+        using var second = factory.CreateClient();
+        const string route = "/api/redis/mode";
+        Assert.Equal(configured ? "enabled" : "disabled",
+            (await second.GetFromJsonAsync<JsonElement>(route)).GetProperty("mode").GetString());
+        foreach (var mode in new[] { "disabled", "simulatedFailure", "enabled" })
+        {
+            using var response = await first.PutAsJsonAsync(route, new { mode });
+            if (!configured && mode == "enabled")
+            {
+                Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+                continue;
+            }
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(mode, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("mode").GetString());
+            Assert.Equal(mode, (await second.GetFromJsonAsync<JsonElement>("/api/redis/stats")).GetProperty("mode").GetString());
+        }
+        foreach (var value in new object?[] { null, "", "Enabled", "unknown", "0", 0 })
+        {
+            using var response = await first.PutAsJsonAsync(route, new { mode = value });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        Assert.Equal(configured ? "enabled" : "simulatedFailure",
+            (await second.GetFromJsonAsync<JsonElement>(route)).GetProperty("mode").GetString());
     }
 
     [Theory]

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RedisDashboardView } from './RedisDashboard';
-import { appendSample, startRedisPolling } from './redisStats';
+import { appendSample, startRedisPolling, updateRedisMode } from './redisStats';
 import type { RedisMetrics, RedisStats, Sample } from './redisStats';
 
 const startedAt = '2026-01-01T00:00:00Z';
@@ -14,7 +14,7 @@ function snapshot(index = 1, hits = 12, misses = 4): RedisStats {
     averageRedisReadMs: 1.5, averagePostgreSqlLoadMs: 9,
   };
   return {
-    enabled: true, available: true, circuitBreaker: 'closed', metricsScope: 'api-process',
+    enabled: true, mode: 'enabled', available: true, circuitBreaker: 'closed', metricsScope: 'api-process',
     cacheInvalidations: null, cacheInvalidationsScope: 'worker-process-unavailable', startedAt,
     generatedAt: new Date(Date.parse(startedAt) + index * 3000).toISOString(),
     ttl: { dashboardTtlSeconds: 10, ordersListTtlSeconds: 10, orderDetailsTtlSeconds: 15, ttlJitterPercent: 20 },
@@ -26,7 +26,8 @@ function snapshot(index = 1, hits = 12, misses = 4): RedisStats {
 
 function render(stats: RedisStats | null, error = '') {
   const history = stats ? appendSample([], stats) : [];
-  return renderToStaticMarkup(<RedisDashboardView stats={stats} history={history} error={error} busy={!stats && !error} refresh={() => {}} />);
+  return renderToStaticMarkup(<RedisDashboardView stats={stats} history={history} error={error}
+    busy={!stats && !error} refresh={() => {}} changeMode={() => {}} changingMode={false} modeError="" />);
 }
 
 describe('страница мониторинга Redis', () => {
@@ -53,11 +54,41 @@ describe('страница мониторинга Redis', () => {
 
   it('различает выключенный и недоступный Redis', () => {
     const stats = snapshot();
-    expect(render({ ...stats, enabled: false, available: null, circuitBreaker: 'disabled', server: null }))
+    expect(render({ ...stats, mode: 'disabled', circuitBreaker: 'disabled' }))
       .toContain('Redis выключен. Запросы к данным обслуживает PostgreSQL.');
     const offline = render({ ...stats, available: false, circuitBreaker: 'open', server: null });
-    expect(offline).toContain('Redis недоступен');
+    expect(offline).toContain('Сервер Redis: Недоступен');
     expect(offline).toContain('Открыт');
+  });
+
+  it('показывает режим из статистики отдельно от состояния сервера, подписи и заголовки схем', () => {
+    const page = render({ ...snapshot(), mode: 'simulatedFailure', circuitBreaker: 'open' });
+    expect(page).toContain('<option value="simulatedFailure" selected="">');
+    expect(page).toContain('Сервер Redis: В сети');
+    for (const label of [
+      'Lock Acquired (Захвачено блокировок)',
+      'Lock Contention (Конкуренция за блокировку)',
+      'Lock Wait Timeout (Истекло время ожидания)',
+      'Stale Write Rejected (Отклонено записей из-за смены поколения)',
+      'Lock Write Rejected (Отклонено записей из-за потери владения блокировкой)',
+      'Write Errors (Ошибки записи)',
+      'Circuit Breaker (Автоматический выключатель)',
+      'Cache Invalidations (Инвалидации кэша)',
+      'Чтение данных — Cache Aside',
+      'Изменение данных — Event-Driven Cache Invalidation',
+    ]) expect(page).toContain(label);
+  });
+
+  it('отправляет изменение режима общему API', async () => {
+    const fetch = vi.fn(async () => Response.json({ mode: 'disabled' }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await expect(updateRedisMode('disabled')).resolves.toEqual({ mode: 'disabled' });
+      expect(fetch).toHaveBeenCalledWith('/api/redis/mode',
+        expect.objectContaining({ method: 'PUT', body: '{"mode":"disabled"}' }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('обозначает устаревшие данные и отличает ошибку первой загрузки', () => {

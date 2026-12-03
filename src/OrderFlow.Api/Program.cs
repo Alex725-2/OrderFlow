@@ -61,6 +61,8 @@ app.MapGet("/health/ready", async (OrderDbContext db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
 var api = app.MapGroup("/api").RequireRateLimiting("read");
 api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
+api.MapGet("/redis/mode", RedisStatsEndpoint.GetMode);
+api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode);
 api.MapGet("/products", () => Catalog.Products);
 api.MapGet("/orders", async (OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
     IOptions<RedisCacheOptions> redis, int? page, int? pageSize, OrderStatus? status, CancellationToken ct) => {

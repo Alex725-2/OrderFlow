@@ -56,6 +56,11 @@
 .redis-notice { display: flex; align-items: center; gap: 9px; padding: 11px 14px; margin-bottom: 15px; border-radius: 8px; background: #edf4ef; color: #3e584a; }
 .redis-warning { background: #fbeeee; color: #8e2933; }
 .redis-panel { background: #fff; border: 1px solid var(--redis-border); border-radius: 11px; min-width: 0; }
+.redis-mode { padding: 12px 14px; margin-bottom: 12px; }
+.redis-mode label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 650; }
+.redis-mode select { max-width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--redis-border); border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+.redis-mode p { margin-top: 6px; color: var(--redis-muted); font-size: 12px; }
+.redis-mode p[role="alert"] { color: var(--redis-accent); }
 .redis-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .redis-kpi { padding: 14px; display: flex; flex-direction: column; gap: 9px; }
 .redis-kpi > div { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 12px; font-weight: 650; color: var(--redis-muted); }
@@ -90,10 +95,10 @@
 .redis-detail h2, .redis-architecture h2 { display: flex; align-items: center; gap: 8px; }
 .redis-detail h2 svg, .redis-architecture h2 svg { color: var(--redis-accent); }
 .redis-facts { margin: 9px 0 0; }
-.redis-facts > div { border-bottom: 1px solid #edf1ee; }
+.redis-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #edf1ee; }
 .redis-facts > div:last-child { border-bottom: 0; }
 .redis-facts dt { color: var(--redis-muted); font-size: 12px; }
-.redis-facts dd { color: #2e4538; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.redis-facts dd { margin: 0; max-width: 12ch; text-align: right; color: #2e4538; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 .redis-memory { padding: 12px 0 1px; }
 .redis-memory > div:first-child { display: flex; gap: 8px; justify-content: space-between; color: var(--redis-muted); font-size: 11px; }
 .redis-memory progress { display: block; margin-top: 8px; width: 100%; height: 8px; appearance: none; accent-color: var(--redis-accent); border: none; border-radius: 8px; overflow: hidden; background: #f2e6e7; }
@@ -101,7 +106,8 @@
 .redis-memory progress::-webkit-progress-value { background: var(--redis-accent); }
 .redis-memory progress::-moz-progress-bar { background: var(--redis-accent); }
 .redis-memory-empty { color: var(--redis-muted); font-size: 11px; margin-top: 6px; }
-.redis-flow { display: flex; align-items: stretch; gap: 8px; margin-top: 13px; }
+.redis-architecture h3 { margin: 16px 0 8px; font-size: 14px; }
+.redis-flow { display: flex; align-items: stretch; gap: 8px; }
 .redis-flow-targets { display: grid; gap: 5px; flex: 1; }
 .redis-flow-node { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: #f4f8f5; border: 1px solid #e3ebe5; border-radius: 8px; padding: 10px; text-align: center; }
 .redis-flow-node span { font-size: 11px; color: var(--redis-muted); }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, AlertCircle, ArrowDown, ArrowRight, Database, Gauge, HardDrive, Layers3, LockKeyhole, RefreshCw, Server, Workflow } from 'lucide-react';
-import { appendSample, startRedisPolling } from './redisStats';
-import type { RedisMetrics, RedisStats, Sample } from './redisStats';
+import { appendSample, startRedisPolling, updateRedisMode } from './redisStats';
+import type { RedisMetrics, RedisMode, RedisStats, Sample } from './redisStats';
 import './redisDashboard.css';
 
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
@@ -29,12 +29,19 @@ function uptime(value: number | null | undefined) {
 
 const breakerNames = { disabled: 'Выключен', closed: 'Закрыт', open: 'Открыт' };
 const breakerText = (stats: RedisStats | null) => stats ? breakerNames[stats.circuitBreaker] : 'Неизвестно';
+const modeNames: Record<RedisMode, string> = {
+  enabled: 'Redis включён',
+  disabled: 'Redis выключен',
+  simulatedFailure: 'Имитация недоступности Redis',
+};
 
 export default function RedisDashboard() {
   const [stats, setStats] = useState<RedisStats | null>(null);
   const [history, setHistory] = useState<Sample[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [changingMode, setChangingMode] = useState(false);
+  const [modeError, setModeError] = useState('');
   const polling = useRef<ReturnType<typeof startRedisPolling> | null>(null);
 
   useEffect(() => {
@@ -51,12 +58,27 @@ export default function RedisDashboard() {
     return () => { subscription.stop(); polling.current = null; };
   }, []);
 
+  async function changeMode(mode: RedisMode) {
+    setChangingMode(true);
+    setModeError('');
+    try {
+      await updateRedisMode(mode);
+      await polling.current?.refresh();
+    } catch (reason) {
+      setModeError(reason instanceof Error ? reason.message : 'Не удалось изменить режим Redis.');
+    } finally {
+      setChangingMode(false);
+    }
+  }
+
   return <RedisDashboardView stats={stats} history={history} busy={busy} error={error}
+    changingMode={changingMode} modeError={modeError} changeMode={changeMode}
     refresh={() => { void polling.current?.refresh(); }} />;
 }
 
-export function RedisDashboardView({ stats, history, busy, error, refresh }: {
+export function RedisDashboardView({ stats, history, busy, error, refresh, changingMode, modeError, changeMode }: {
   stats: RedisStats | null; history: Sample[]; busy: boolean; error: string; refresh: () => void;
+  changingMode: boolean; modeError: string; changeMode: (mode: RedisMode) => void;
 }) {
   const total = stats?.metrics.total;
   const server = stats?.server;
@@ -78,12 +100,23 @@ export function RedisDashboardView({ stats, history, busy, error, refresh }: {
       </button>
     </header>
 
-    <div className="redis-status" aria-label="Состояние Redis">
-      <span className="redis-pill" data-tone={stats?.enabled ? 'good' : 'neutral'}>
-        <i />{stats ? (stats.enabled ? 'Redis включён' : 'Redis выключен') : 'Конфигурация неизвестна'}
-      </span>
+    <div className="redis-panel redis-mode">
+      <label htmlFor="redis-mode">Режим работы кэша</label>
+      <select id="redis-mode" value={stats?.mode ?? ''} disabled={!stats || changingMode}
+        aria-describedby="redis-mode-note" onChange={event => changeMode(event.target.value as RedisMode)}>
+        {!stats && <option value="">Загрузка режима…</option>}
+        {Object.entries(modeNames).map(([mode, label]) =>
+          <option key={mode} value={mode} disabled={mode === 'enabled' && !stats?.enabled}>{label}</option>)}
+      </select>
+      <p id="redis-mode-note">Демонстрационный режим. Выбранное состояние Redis применяется ко всем пользователям приложения</p>
+      {stats?.enabled === false && <p>Штатное кэширование выключено в конфигурации API.</p>}
+      {changingMode && <p role="status">Изменение режима…</p>}
+      {modeError && <p role="alert">{modeError}</p>}
+    </div>
+
+    <div className="redis-status" aria-label="Состояние сервера Redis">
       <span className="redis-pill" data-tone={available === true ? 'good' : available === false ? 'bad' : 'neutral'}>
-        <i />{available === true ? 'В сети' : available === false ? 'Недоступен' : 'Доступность неизвестна'}
+        <i />Сервер Redis: {available === true ? 'В сети' : available === false ? 'Недоступен' : 'Доступность неизвестна'}
       </span>
       <span className="redis-meta">Версия <strong>{server?.version ?? '—'}</strong></span>
       <span className="redis-meta">Circuit Breaker <strong>{breakerText(stats)}</strong></span>
@@ -94,7 +127,8 @@ export function RedisDashboardView({ stats, history, busy, error, refresh }: {
     {error ? <div className="redis-notice redis-warning" role="alert"><AlertCircle size={17} />
       <span><strong>API недоступен.</strong> {stats ? 'Показаны устаревшие данные. ' : ''}{error}</span>
     </div> : !stats ? <div className="redis-notice" role="status">Загрузка статистики Redis…</div>
-      : !stats.enabled ? <div className="redis-notice" role="status">Redis выключен. Запросы к данным обслуживает PostgreSQL.</div>
+      : stats.mode === 'disabled' ? <div className="redis-notice" role="status">Redis выключен. Запросы к данным обслуживает PostgreSQL.</div>
+        : stats.mode === 'simulatedFailure' ? <div className="redis-notice" role="status">API имитирует сбой кэша. Запросы к данным обслуживает PostgreSQL.</div>
         : available === false ? <div className="redis-notice redis-warning" role="status">Redis недоступен. API может читать данные из PostgreSQL.</div> : null}
 
     <section className="redis-kpis" aria-label="Основные показатели">
@@ -139,11 +173,14 @@ export function RedisDashboardView({ stats, history, busy, error, refresh }: {
     <div className="redis-detail-grid redis-section">
       <section className="redis-panel redis-detail"><h2><LockKeyhole size={17} />Защита от конкурентного доступа</h2>
         <Facts rows={[
-          ['Lock Acquired', count(total?.lockAcquired)], ['Lock Contention', count(total?.lockContention)],
-          ['Lock Wait Timeout', count(total?.lockWaitTimeout)], ['Stale Write Rejected', count(total?.staleWriteRejected)],
-          ['Lock Write Rejected', count(total?.lockWriteRejected)], ['Write Errors', count(total?.writeErrors)],
-          ['Circuit Breaker', breakerText(stats)],
-          ['Cache Invalidations', stats?.cacheInvalidations == null ? 'Нет данных — метрика Worker' : count(stats.cacheInvalidations)],
+          ['Lock Acquired (Захвачено блокировок)', count(total?.lockAcquired)],
+          ['Lock Contention (Конкуренция за блокировку)', count(total?.lockContention)],
+          ['Lock Wait Timeout (Истекло время ожидания)', count(total?.lockWaitTimeout)],
+          ['Stale Write Rejected (Отклонено записей из-за смены поколения)', count(total?.staleWriteRejected)],
+          ['Lock Write Rejected (Отклонено записей из-за потери владения блокировкой)', count(total?.lockWriteRejected)],
+          ['Write Errors (Ошибки записи)', count(total?.writeErrors)],
+          ['Circuit Breaker (Автоматический выключатель)', breakerText(stats)],
+          ['Cache Invalidations (Инвалидации кэша)', stats?.cacheInvalidations == null ? 'Нет данных — метрика Worker' : count(stats.cacheInvalidations)],
         ]} />
       </section>
       <section className="redis-panel redis-detail"><h2><Server size={17} />Сервер Redis</h2>
@@ -172,12 +209,14 @@ export function RedisDashboardView({ stats, history, busy, error, refresh }: {
 
     <section className="redis-panel redis-section redis-architecture" aria-labelledby="redis-architecture">
       <h2 id="redis-architecture"><Workflow size={19} />Архитектура Redis</h2>
+      <h3>Чтение данных — Cache Aside</h3>
       <div className="redis-flow">
         <FlowNode title="React" subtitle="Запрос данных" /><FlowArrow />
         <FlowNode title=".NET API" subtitle="Cache Aside · Distributed Lock" /><FlowArrow />
         <div className="redis-flow-targets"><FlowNode title="Redis" subtitle="Generation Tokens · Lua" accent />
           <FlowNode title="PostgreSQL" subtitle="Чтение при промахе" /></div>
       </div>
+      <h3>Изменение данных — Event-Driven Cache Invalidation</h3>
       <div className="redis-flow">
         <FlowNode title="PostgreSQL Outbox" subtitle="Transactional Outbox" /><FlowArrow />
         <FlowNode title="RabbitMQ" subtitle="Доставка события" /><FlowArrow />

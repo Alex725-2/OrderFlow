@@ -7,6 +7,8 @@ using static OrderFlow.Infrastructure.Caching.OrderCacheMetrics;
 
 namespace OrderFlow.Infrastructure.Caching;
 
+public enum RedisDemoMode { Enabled, Disabled, SimulatedFailure }
+
 public sealed class RedisOrderCache
 {
     private static readonly JsonSerializerOptions jsonOptions = new(JsonSerializerDefaults.Web)
@@ -30,12 +32,14 @@ public sealed class RedisOrderCache
     private int failures;
     private long epoch;
     private long? openedAt;
+    private RedisDemoMode mode;
 
     internal RedisOrderCache(IRedisCacheStore store, IOptions<RedisCacheOptions> options,
         OrderCacheMetrics metrics, TimeProvider clock)
     {
         this.store = store;
         settings = options.Value;
+        mode = settings.Enabled ? RedisDemoMode.Enabled : RedisDemoMode.Disabled;
         this.metrics = metrics;
         this.clock = clock;
     }
@@ -44,7 +48,7 @@ public sealed class RedisOrderCache
         Func<CancellationToken, Task<T>> load, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!settings.Enabled || address is null || !TryEnter(out var attemptEpoch))
+        if (address is null || !TryEnter(out var attemptEpoch, out var attemptMode))
         {
             metrics.Record(query, CacheEvent.Bypass);
             return await LoadAsync(query, load, cancellationToken);
@@ -58,7 +62,7 @@ public sealed class RedisOrderCache
         {
             try
             {
-                var cached = await ReadAsync(query, address, cancellationToken);
+                var cached = await ReadAsync(query, address, attemptMode, cancellationToken);
                 version = cached.Version;
                 var json = cached.Json;
                 if (json is null)
@@ -174,11 +178,13 @@ public sealed class RedisOrderCache
     }
 
     private async Task<(RedisCacheVersion Version, string? Json)> ReadAsync(
-        OrderCacheQuery query, RedisCacheAddress address, CancellationToken cancellationToken)
+        OrderCacheQuery query, RedisCacheAddress address, RedisDemoMode attemptMode, CancellationToken cancellationToken)
     {
         var start = Stopwatch.GetTimestamp();
         try
         {
+            if (attemptMode == RedisDemoMode.SimulatedFailure)
+                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "Демонстрационная имитация сбоя Redis.");
             var version = await store.GetVersionAsync(address, cancellationToken);
             return (version, await store.ReadAsync(version, cancellationToken));
         }
@@ -198,11 +204,13 @@ public sealed class RedisOrderCache
         finally { metrics.RecordLoad(query, Stopwatch.GetElapsedTime(start)); }
     }
 
-    private bool TryEnter(out long attemptEpoch)
+    private bool TryEnter(out long attemptEpoch, out RedisDemoMode attemptMode)
     {
         lock (gate)
         {
             attemptEpoch = epoch;
+            attemptMode = mode;
+            if (mode == RedisDemoMode.Disabled) return false;
             if (openedAt is not long start) return true;
             if (clock.GetElapsedTime(start) < TimeSpan.FromSeconds(settings.BypassSeconds)) return false;
             openedAt = null;
@@ -211,16 +219,35 @@ public sealed class RedisOrderCache
         }
     }
 
-    public string CircuitBreakerState
+    public RedisDemoMode Mode
     {
-        get
+        get { lock (gate) return mode; }
+    }
+
+    public bool TrySetMode(RedisDemoMode next)
+    {
+        if (!Enum.IsDefined(next) || (next == RedisDemoMode.Enabled && !settings.Enabled)) return false;
+        lock (gate)
         {
-            if (!settings.Enabled) return "disabled";
-            lock (gate)
-            {
-                return openedAt is long start && clock.GetElapsedTime(start) < TimeSpan.FromSeconds(settings.BypassSeconds)
-                    ? "open" : "closed";
-            }
+            if (mode == next) return true;
+            mode = next;
+            // Запрос продолжает работу в принятом режиме, но не меняет выключатель нового режима.
+            epoch++;
+            openedAt = null;
+            failures = 0;
+            return true;
+        }
+    }
+
+    public string CircuitBreakerState => GetDemoStatus().CircuitBreaker;
+
+    public (RedisDemoMode Mode, string CircuitBreaker) GetDemoStatus()
+    {
+        lock (gate)
+        {
+            if (mode == RedisDemoMode.Disabled) return (mode, "disabled");
+            return (mode, openedAt is long start && clock.GetElapsedTime(start) < TimeSpan.FromSeconds(settings.BypassSeconds)
+                ? "open" : "closed");
         }
     }
 

@@ -10,6 +10,8 @@ JSON использует camelCase, перечисления передаютс
 | GET | `/api/orders/{uuid}` | Карточка и упорядоченная история либо 404 |
 | POST | `/api/orders` | 201 с Location, 200 для совпадающего повтора, 409 при повторе с изменённым телом |
 | GET | `/api/redis/stats` | Состояние Redis, метрики, TTL и параметры блокировки |
+| GET | `/api/redis/mode` | Текущий демонстрационный режим процесса API |
+| PUT | `/api/redis/mode` | Изменение демонстрационного режима процесса API |
 | GET | `/health/live` | Проверка процесса |
 | GET | `/health/ready` | 200 при доступном PostgreSQL, иначе 503 |
 
@@ -29,7 +31,7 @@ Idempotency-Key: 40c61dac-6ff9-443b-863c-d76ee55cd8b7
 
 ## Статистика Redis
 
-`GET /api/redis/stats` возвращает 200 и `Cache-Control: no-store`. `enabled` отражает настройки, `available` — PING (`null` при выключенном Redis), `circuitBreaker` — `disabled`, `closed` или `open`. `startedAt` и `generatedAt` — отметки ISO 8601.
+`GET /api/redis/stats` возвращает 200 и `Cache-Control: no-store`. `enabled` отражает настройку `Redis:Enabled`, `mode` — текущий демонстрационный режим, `available` — результат реального PING (`null`, когда Redis выключен в конфигурации). `circuitBreaker` принимает `disabled`, `closed` или `open`. `startedAt` и `generatedAt` — отметки ISO 8601.
 
 - `metricsScope=api-process`. Группы `metrics.total`, `dashboard`, `ordersList`, `orderDetails` содержат `hits`, `misses`, `hitRatio`, `bypasses`, `errors`, `writes`, `writeErrors`, `postgreSqlLoads`, `staleWriteRejected`, `lockAcquired`, `lockContention`, `lockWaitTimeout`, `lockWriteRejected`, `averageRedisReadMs`, `averagePostgreSqlLoadMs`.
 - `hitRatio` — доля от 0 до 1. Доля и средние равны `null` без измерений. `postgreSqlLoads` считает вызовы загрузчиков, включая случаи, когда загрузчик делает несколько SQL-запросов.
@@ -38,3 +40,9 @@ Idempotency-Key: 40c61dac-6ff9-443b-863c-d76ee55cd8b7
 - `server` содержит `version`, `uptimeSeconds`, `usedMemoryBytes`, `maxMemoryBytes`, `keyCount`, `evictedKeys`, `expiredKeys`, либо `null` при недоступном INFO. `keyCount` относится к настроенной базе Redis, остальные показатели — к серверу.
 
 Ответ не содержит строк подключения, секретов и содержимого ключей.
+
+## Переключение режима Redis
+
+`GET /api/redis/mode` возвращает объект вида `{"mode":"enabled"}`. Для изменения отправьте такой же объект в `PUT /api/redis/mode` с `Content-Type: application/json`. Допустимые значения с учётом регистра — `enabled`, `disabled`, `simulatedFailure`.
+
+Успешное изменение возвращает 200 и установленный режим. Недопустимое или отсутствующее значение возвращает 400. Попытка установить `enabled` при отключённом в конфигурации Redis возвращает 409. Настройка действует на всех посетителей процесса API и сбрасывается до значения из конфигурации при перезапуске. Запросы к режиму входят в общий лимит API в 600 запросов в минуту.
