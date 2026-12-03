@@ -3,7 +3,7 @@
 OrderFlow — интерактивная демонстрация обработки заказов. Создайте заказ с вымышленным именем, выберите сценарий оплаты и проследите за зафиксированной историей. Сценарии включают успех, временную ошибку с восстановлением на третьей попытке, отказ оплаты без повторов и исчерпание четырёх попыток. Оплата и резервирование моделируются.
 
 - [Рабочая витрина](https://orderflow.investment-tracker.ru/)
-- [Мониторинг Redis](/redis) · [публичный адрес](https://orderflow.investment-tracker.ru/redis)
+- [Мониторинг Redis](https://orderflow.investment-tracker.ru/redis)
 - [Репозиторий](https://github.com/Alex725-2/OrderFlow) · [SQL-схема](https://github.com/Alex725-2/OrderFlow/blob/main/docs/schema.sql)
 
 ## Стек и структура
