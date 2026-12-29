@@ -1,0 +1,11 @@
+\set ON_ERROR_STOP on
+CREATE ROLE orderflow_payments_owner NOLOGIN;
+CREATE ROLE orderflow_payments_migrator LOGIN NOINHERIT;
+CREATE ROLE orderflow_payments_app LOGIN NOINHERIT;
+GRANT orderflow_payments_owner TO orderflow_payments_migrator;
+CREATE DATABASE orderflow_payments OWNER orderflow_payments_owner;
+REVOKE ALL ON DATABASE orderflow_payments FROM PUBLIC;
+GRANT CONNECT ON DATABASE orderflow_payments TO orderflow_payments_migrator, orderflow_payments_app;
+\connect orderflow_payments
+CREATE SCHEMA payments AUTHORIZATION orderflow_payments_owner;
+GRANT USAGE ON SCHEMA payments TO orderflow_payments_app;
