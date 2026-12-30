@@ -26,7 +26,7 @@ def run(args, env, *, script=None, check=True, quiet=False):
     )
 
 
-def main():
+def main(suite=None):
     if not all(map(available, [PG_PORT, AMQP_PORT, EPMD_PORT, DIST_PORT])):
         raise RuntimeError("An isolated test port is already in use")
     runs = TOOLS / "runs"
@@ -104,7 +104,10 @@ def main():
         binary = root / "payments-test.exe"
         run([go, "build", "-o", binary, "./cmd/payments"], env)
         env["ORDERFLOW_TEST_SERVICE_EXE"] = str(binary)
-        run([go, "test", "-timeout=90s", "-count=1", "-v", "./..."], env)
+        if suite is None:
+            run([go, "test", "-timeout=90s", "-count=1", "-v", "./..."], env)
+        else:
+            suite(root, env, psql)
     finally:
         try:
             if broker is not None and broker.poll() is None:

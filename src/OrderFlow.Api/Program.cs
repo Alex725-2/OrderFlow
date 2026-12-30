@@ -14,6 +14,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Services.AddOrderDatabase(builder.Configuration);
+builder.Services.AddSingleton(PaymentRouting.Read(builder.Configuration));
+builder.Services.AddSingleton<PaymentStatusGateway>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = context => {
     var status = context.ProblemDetails.Status ?? context.HttpContext.Response.StatusCode;
@@ -64,6 +66,7 @@ api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
 api.MapGet("/redis/mode", RedisStatsEndpoint.GetMode);
 api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode);
 api.MapGet("/products", () => Catalog.Products);
+api.MapPaymentEndpoints();
 api.MapGet("/orders", async (OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
     IOptions<RedisCacheOptions> redis, int? page, int? pageSize, OrderStatus? status, CancellationToken ct) => {
     var (p, size) = RedisCacheKeys.NormalizeOrdersList(page, pageSize);
@@ -90,7 +93,11 @@ api.MapPost("/orders", async (CreateOrderRequest request, HttpContext http, Orde
     if (errors.Count > 0) return Results.ValidationProblem(errors, title: PublicText.ValidationTitle);
     static bool Matches(Order o, CreateOrderRequest r) => o.CustomerName == r.CustomerName.Trim() && o.ProductId == r.ProductId && o.Quantity == r.Quantity && o.Scenario == r.Scenario;
     var previous = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.RequestId == requestId, ct);
-    if (previous is not null) return Matches(previous, request) ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
+    if (previous is not null)
+        return Matches(previous, request) && !await db.PaymentSagas.AnyAsync(x => x.OrderId == previous.Id, ct)
+            ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
+    if (await db.PaymentAdmissions.AnyAsync(x => x.RequestId == requestId, ct))
+        return Results.Conflict(new { detail = PublicText.IdempotencyConflict });
     var product = Catalog.Products.Single(x => x.Id == request.ProductId);
     var order = new Order { RequestId = requestId, CustomerName = request.CustomerName.Trim(), ProductId = product.Id, ProductName = product.Name, Quantity = request.Quantity, UnitPrice = product.Price, Scenario = request.Scenario };
     order.Record("OrderCreated", PublicText.OrderCreated);
@@ -102,7 +109,8 @@ api.MapPost("/orders", async (CreateOrderRequest request, HttpContext http, Orde
     {
         db.ChangeTracker.Clear();
         previous = await db.Orders.AsNoTracking().SingleAsync(x => x.RequestId == requestId, ct);
-        return Matches(previous, request) ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
+        return Matches(previous, request) && !await db.PaymentSagas.AnyAsync(x => x.OrderId == previous.Id, ct)
+            ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
     }
     logger.LogInformation("Created order {OrderId} with scenario {Scenario}", order.Id, order.Scenario);
     return Results.Created($"/api/orders/{order.Id}", order);

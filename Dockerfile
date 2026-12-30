@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /source
 COPY global.json Directory.Build.props OrderFlow.sln ./
 COPY src/ src/
+COPY contracts/proto/ contracts/proto/
 ARG PROJECT=OrderFlow.Api
 RUN dotnet publish src/${PROJECT}/${PROJECT}.csproj -c Release -o /app --no-self-contained
 

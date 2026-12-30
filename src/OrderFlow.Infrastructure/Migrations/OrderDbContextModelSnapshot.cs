@@ -22,6 +22,9 @@ namespace OrderFlow.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("PaymentAdmissionBudget")
+                .HasMax(20000L);
+
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.InboxState", b =>
                 {
                     b.Property<long>("Id")
@@ -284,6 +287,55 @@ namespace OrderFlow.Infrastructure.Migrations
                     b.ToTable("Events");
                 });
 
+            modelBuilder.Entity("OrderFlow.Infrastructure.PaymentAdmission", b =>
+                {
+                    b.Property<Guid>("RequestId").HasColumnType("uuid");
+                    b.HasKey("RequestId");
+                    b.ToTable("PaymentAdmissions", (string)null);
+                });
+
+            modelBuilder.Entity("OrderFlow.Infrastructure.PaymentSaga", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CancelMessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("DeadlineAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("InventoryReserved")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("PaymentVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RequestMessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("OrderId");
+
+                    b.HasIndex("PaymentId")
+                        .IsUnique();
+
+                    b.HasIndex("State", "DeadlineAtUtc");
+
+                    b.ToTable("PaymentSagas", (string)null);
+                });
+
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.OutboxMessage", b =>
                 {
                     b.HasOne("MassTransit.EntityFrameworkCoreIntegration.OutboxState", null)
@@ -301,6 +353,15 @@ namespace OrderFlow.Infrastructure.Migrations
                     b.HasOne("OrderFlow.Infrastructure.Order", null)
                         .WithMany("Events")
                         .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OrderFlow.Infrastructure.PaymentSaga", b =>
+                {
+                    b.HasOne("OrderFlow.Infrastructure.Order", null)
+                        .WithOne()
+                        .HasForeignKey("OrderFlow.Infrastructure.PaymentSaga", "OrderId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
