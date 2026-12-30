@@ -36,7 +36,7 @@ jobs:
       PAYMENTS_DATABASE_URL: postgres://orderflow_payments_app:local_ci_only_app@postgres:5432/orderflow_payments?sslmode=disable
       PAYMENTS_AMQP_URL: amqp://orderflow:local_ci_only_amqp@rabbitmq:5672/%2F
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Record checked-out revision
         run: |
           git rev-parse HEAD
@@ -44,7 +44,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           fi
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: services/payments-go/go.mod
           cache-dependency-path: services/payments-go/go.sum
@@ -79,7 +79,19 @@ jobs:
           networks:
             runner: {}
           YAML
-          echo "COMPOSE_FILE=$COMPOSE_FILE:$RUNNER_TEMP/payments-ci.yaml" >> "$GITHUB_ENV"
+          # Tests spawn helper scripts from different working directories.
+          echo "COMPOSE_FILE=$GITHUB_WORKSPACE/compose.yaml:$GITHUB_WORKSPACE/compose.payments.yaml:$RUNNER_TEMP/payments-ci.yaml" >> "$GITHUB_ENV"
+          rabbit_ctl="$RUNNER_TEMP/payments-ci-rabbit-ctl"
+          cat > "$rabbit_ctl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case "${1:-}" in
+            stop_app|start_app) exec docker compose exec -T rabbitmq rabbitmqctl "$1" ;;
+            *) exit 2 ;;
+          esac
+          SH
+          chmod +x "$rabbit_ctl"
+          echo "ORDERFLOW_TEST_RABBIT_CTL=$rabbit_ctl" >> "$GITHUB_ENV"
 
       - name: Bootstrap isolated PostgreSQL 16 and run migrations twice
         run: |
@@ -107,8 +119,6 @@ jobs:
           export ORDERFLOW_TEST_SERVICE_EXE="$RUNNER_TEMP/payments-race"
           export ORDERFLOW_TEST_PG_CTL="$RUNNER_TEMP/payments-ci-pg-ctl"
           export ORDERFLOW_TEST_PG_DATA="$RUNNER_TEMP/pg"
-          export ORDERFLOW_TEST_RABBIT_CTL="$RUNNER_TEMP/payments-ci-rabbit-ctl"
-          export COMPOSE_FILE="$GITHUB_WORKSPACE/compose.yaml:$GITHUB_WORKSPACE/compose.payments.yaml:$RUNNER_TEMP/payments-ci.yaml"
           export CGO_ENABLED=1
           cat > "$ORDERFLOW_TEST_PG_CTL" <<'SH'
           #!/usr/bin/env bash
@@ -119,25 +129,17 @@ jobs:
             *) exit 2 ;;
           esac
           SH
-          cat > "$ORDERFLOW_TEST_RABBIT_CTL" <<'SH'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          case "${1:-}" in
-            stop_app|start_app) exec docker compose exec -T rabbitmq rabbitmqctl "$1" ;;
-            *) exit 2 ;;
-          esac
-          SH
-          chmod +x "$ORDERFLOW_TEST_PG_CTL" "$ORDERFLOW_TEST_RABBIT_CTL"
+          chmod +x "$ORDERFLOW_TEST_PG_CTL"
           cd services/payments-go
           go build -race -o "$ORDERFLOW_TEST_SERVICE_EXE" ./cmd/payments
           go test -race -count=1 -v -timeout=4m ./...
           go vet ./...
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with: { global-json-file: global.json }
 
       - name: Verify the full .NET and Go Saga on Linux
@@ -145,19 +147,9 @@ jobs:
           docker compose exec -T postgres createdb -U orderflow orderflow_saga_test
           docker compose exec -T rabbitmq rabbitmqctl add_vhost orderflow_saga_test
           docker compose exec -T rabbitmq rabbitmqctl set_permissions -p orderflow_saga_test orderflow '.*' '.*' '.*'
-          cat > "$RUNNER_TEMP/saga-rabbit-ctl" <<'SH'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          case "${1:-}" in
-            stop_app|start_app) exec docker compose exec -T rabbitmq rabbitmqctl "$1" ;;
-            *) exit 2 ;;
-          esac
-          SH
-          chmod +x "$RUNNER_TEMP/saga-rabbit-ctl"
           export TEST_DATABASE="Host=127.0.0.1;Port=55439;Database=orderflow_saga_test;Username=orderflow;Password=$POSTGRES_PASSWORD"
           export TEST_RABBIT_PORT=5678 TEST_RABBIT_VHOST=orderflow_saga_test TEST_RABBIT_USER=orderflow TEST_RABBIT_PASSWORD="$RABBITMQ_PASSWORD"
           export ORDERFLOW_TEST_SERVICE_EXE="$RUNNER_TEMP/payments-race"
-          export ORDERFLOW_TEST_RABBIT_CTL="$RUNNER_TEMP/saga-rabbit-ctl"
           export ORDERFLOW_TEST_DB=${PAYMENTS_DATABASE_URL/@postgres:5432/@127.0.0.1:55439}
           export ORDERFLOW_TEST_AMQP="amqp://orderflow:$RABBITMQ_PASSWORD@127.0.0.1:5678/orderflow_saga_test"
           export ORDERFLOW_SAGA_INTEGRATION=1
@@ -195,6 +187,9 @@ jobs:
             containerStartedAt: .StartedAt,
             earliestRecordedSuccessfulReadinessProbe: ([.Health.Log[] | select(.ExitCode == 0) | .End] | first)
           }' > "$benchmark_dir/go-start-readiness.json"
+          ORDERFLOW_BROWSER=$(command -v google-chrome)
+          export ORDERFLOW_BROWSER
+          "$ORDERFLOW_BROWSER" --version
           node frontend/scripts/smoke.mjs http://127.0.0.1:5080
           bash deploy/orderflow-go-smoke.sh http://127.0.0.1:5080 on
           bash deploy/check-orderflow-container.sh
@@ -225,7 +220,7 @@ jobs:
 
       - name: Upload benchmark observations
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: linux-benchmarks
           path: ${{ runner.temp }}/orderflow-benchmarks/
@@ -233,7 +228,7 @@ jobs:
 
       - name: Upload Saga test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: payment-saga-results
           path: ${{ runner.temp }}/payment-saga/*.trx

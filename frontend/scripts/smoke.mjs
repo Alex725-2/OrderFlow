@@ -15,7 +15,7 @@ const browser = process.env.ORDERFLOW_BROWSER || [
   process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
   process.env.ProgramFiles && join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
   process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Google/Chrome/Application/chrome.exe'),
-  '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ].find(candidate => candidate && existsSync(candidate));
 assert(browser, 'Укажите путь к установленному Chromium, Chrome или Edge в ORDERFLOW_BROWSER.');
 
@@ -108,18 +108,27 @@ const child = spawn(browser, [
   '--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
   '--disable-sync', '--disable-component-update', '--remote-debugging-address=127.0.0.1',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-], { windowsHide: true, stdio: 'ignore' });
+], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
 let launchError;
 child.on('error', error => { launchError = error; });
+let browserStderr = '';
+child.stderr.setEncoding('utf8');
+child.stderr.on('data', chunk => { browserStderr = (browserStderr + chunk).slice(-4096); });
 let client;
 
 async function connect() {
   const portFile = join(profile, 'DevToolsActivePort');
-  const port = await waitFor('запуск локального DevTools браузера', () => {
-    if (launchError) throw launchError;
-    if (child.exitCode !== null) throw new Error(`Браузер завершился с кодом ${child.exitCode}.`);
-    return existsSync(portFile) && Number.parseInt(readFileSync(portFile, 'utf8'), 10);
-  });
+  let port;
+  try {
+    port = await waitFor('запуск локального DevTools браузера', () => {
+      if (launchError) throw launchError;
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw new Error(`Браузер завершился: ${child.exitCode ?? child.signalCode}.`);
+      return existsSync(portFile) && Number.parseInt(readFileSync(portFile, 'utf8'), 10);
+    });
+  } catch (error) {
+    throw new Error(`Не удалось запустить DevTools (${browser}): ${error.message}\n${browserStderr.trim()}`, { cause: error });
+  }
   const response = await fetch(`http://127.0.0.1:${port}/json/list`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
   const target = (await response.json()).find(page => page.type === 'page' && page.url === 'about:blank');
   assert(target, 'DevTools не вернул пустую вкладку.');
