@@ -471,9 +471,16 @@ public sealed class PaymentSagaIntegrationTests
 
         public async Task ControlRabbitAsync(string action)
         {
-            var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
-            start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c");
-            start.ArgumentList.Add(Env("ORDERFLOW_TEST_RABBIT_CTL")); start.ArgumentList.Add(action);
+            var controlCommand = Env("ORDERFLOW_TEST_RABBIT_CTL");
+            var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : controlCommand)
+                { UseShellExecute = false, CreateNoWindow = true };
+            if (OperatingSystem.IsWindows())
+            {
+                start.ArgumentList.Add("/d");
+                start.ArgumentList.Add("/c");
+                start.ArgumentList.Add(controlCommand);
+            }
+            start.ArgumentList.Add(action);
             using var control = Process.Start(start) ?? throw new InvalidOperationException("Could not start RabbitMQ control");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await control.WaitForExitAsync(timeout.Token);

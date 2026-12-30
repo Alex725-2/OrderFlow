@@ -83,6 +83,8 @@ Go подтверждает delivery после COMMIT. Outbox использу�
 
 ## Каталоги и запуск
 
+При контейнерном запуске Go и мигратор подключены к внутренней сети `backend`. API использует внутренний gRPC для статуса платежа. Публичный вход обслуживает web, который обращается к API по отдельной сети `frontend`. Мигратор использует отдельную роль PostgreSQL и завершает работу до старта Go. Сервис работает с прикладной ролью и ограниченным пользователем RabbitMQ. Порядок запуска и проверки границ описаны в [контейнерной инструкции](containers.md).
+
 - `services/payments-go/` — `go.mod`, `go.sum`, `cmd/payments`, `internal/payment`, `internal/store`, `internal/broker`, `internal/rpc`, `migrations`, тесты, `Dockerfile`.
 - `contracts/proto/` — версия RPC и воспроизводимая генерация для Go и .NET. `src/OrderFlow.Contracts/` — сообщения MassTransit и совместимые межъязыковые fixtures.
 - `src/OrderFlow.Worker/`, `src/OrderFlow.Infrastructure/`, `src/OrderFlow.Api/` — аддитивные изменения Saga, БД и REST/gRPC gateway. `frontend/` — новые экраны.

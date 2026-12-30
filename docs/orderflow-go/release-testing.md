@@ -21,3 +21,9 @@
 - Финальный Go-прогон с реальными PostgreSQL 15 и RabbitMQ 4.1.8 — 12 верхнеуровневых тестов прошли. Служебный `TestBoundaryChild` выполнялся как дочерний процесс внутри `TestDurability`. Подтверждены сбои после COMMIT и после publisher confirm, независимые рестарты, восстановление зависимостей, конкурентные команды, повторная компенсация, readiness и gRPC. Каталог свидетельств — `C:/Tools/OrderFlow.Go/runs/payments-tvosd1k_`.
 
 Подготовлены контейнерный CI и [процедура выпуска Fornex](fornex-release.md). Release smoke и скрипты workflow прошли синтаксическую проверку. Сборка Docker-образов, размер образов, PostgreSQL 16, race detector, штатный SIGTERM контейнера и ACL RabbitMQ на целевом профиле ожидают Linux-прогона. До выпуска проверьте восстановление и откат из резервных копий на изолированном стенде.
+
+## Linux CI
+
+Базовый SHA `4f936ca0fdeb7ad29d0202ad8e46345fea5ca7a3` опубликован в [PR №1](https://github.com/Alex725-2/OrderFlow/pull/1). [Build and verify](https://github.com/Alex725-2/OrderFlow/actions/runs/52791210104) запущен событием push. [Payments Go container checks](https://github.com/Alex725-2/OrderFlow/actions/runs/52791316808) запущен событием PR с временной ревизией слияния. Результаты последующих прогонов привязываются к полному SHA через [страницу Actions](https://github.com/Alex725-2/OrderFlow/actions?query=branch%3Afeature%2Forderflow-go).
+
+Для допуска сверяйте результаты обоих workflow на событии push с SHA выпуска. Блокирующие критерии включают сборку образов и мигратора, PostgreSQL 16, миграции и повторный запуск, Saga в Linux, race detector, изоляцию и ограничения контейнера, права RabbitMQ, liveness и readiness, gRPC, завершение по SIGTERM и восстановление тестовых дампов. Сравнение JSON-конверта и размеры релизных образов хранятся отдельно в артефакте CI. Разрешение на выпуск следует после завершения проверок и отдельного подтверждения владельца.

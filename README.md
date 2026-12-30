@@ -84,4 +84,6 @@ dotnet run --project src/OrderFlow.Worker
 
 Для выпуска используйте [процедуру Fornex](docs/orderflow-go/fornex-release.md). Допуск зависит от проверок на точном SHA и изолированного Linux-прогона. Локальные показатели .NET vs Go измеряют обработку JSON-конверта. Размер образов, запуск, CPU и память сервисов измеряются отдельно по методике.
 
+Финальную проверку изолированного стека выполняет [Payments Go container checks](.github/workflows/payments-go-checks.yml). Открывайте отчёт прогона для SHA своей сборки. Предварительные стендовые показатели и команды воспроизведения описаны в [методике .NET vs Go](docs/orderflow-go/benchmarks.md).
+
 Лицензия MIT.
