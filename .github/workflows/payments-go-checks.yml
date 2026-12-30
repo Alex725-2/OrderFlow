@@ -6,6 +6,7 @@ on:
       - 'services/payments-go/**'
       - 'compose*.yaml'
       - 'deploy/rabbitmq.conf'
+      - 'deploy/orderflow-go-smoke.sh'
       - 'src/**'
       - 'frontend/**'
       - 'contracts/proto/**'
@@ -133,6 +134,7 @@ jobs:
           docker compose build api worker web
           docker compose up --wait --wait-timeout 120 api worker web payments-go
           node frontend/scripts/smoke.mjs http://127.0.0.1:5080
+          bash deploy/orderflow-go-smoke.sh http://127.0.0.1:5080 on
           service=$(docker compose ps -q payments-go)
           test "$(docker inspect "$service" --format '{{.State.Health.Status}}')" = healthy
           test "$(docker inspect "$service" --format '{{.HostConfig.ReadonlyRootfs}}')" = true
