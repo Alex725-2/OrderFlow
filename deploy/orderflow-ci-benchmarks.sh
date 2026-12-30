@@ -25,4 +25,9 @@ docker run --rm --entrypoint sh "$image" -c 'go version && dotnet --version && p
 docker run --rm --network none --cpus=4 --memory=1g \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp \
   --mount "type=bind,source=$output,target=/results" \
-  "$image" --output /results/envelope-linux.json | tee "$output/envelope-summary.txt"
+  --entrypoint sh "$image" -ec '
+    # .NET needs a private runtime directory when Docker supplies an unmapped UID.
+    XDG_RUNTIME_DIR=$(mktemp -d)
+    export XDG_RUNTIME_DIR
+    exec python benchmarks/run.py --output /results/envelope-linux.json
+  ' | tee "$output/envelope-summary.txt"
