@@ -16,6 +16,9 @@ builder.Logging.AddJsonConsole();
 builder.Services.AddOrderDatabase(builder.Configuration);
 builder.Services.AddSingleton(PaymentRouting.Read(builder.Configuration));
 builder.Services.AddSingleton<PaymentStatusGateway>();
+builder.Services.AddSingleton<DiagnosticsSnapshot>();
+builder.Services.AddHttpClient("diagnostics", client => client.MaxResponseContentBufferSize = 4096)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = context => {
     var status = context.ProblemDetails.Status ?? context.HttpContext.Response.StatusCode;
@@ -65,6 +68,8 @@ var api = app.MapGroup("/api").RequireRateLimiting("read");
 api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
 api.MapGet("/redis/mode", RedisStatsEndpoint.GetMode);
 api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode);
+api.MapGet("/diagnostics", async (DiagnosticsSnapshot snapshot, CancellationToken ct) =>
+    Results.Ok(await snapshot.ReadAsync(ct)));
 api.MapGet("/products", () => Catalog.Products);
 api.MapPaymentEndpoints(app.Environment.IsDevelopment() &&
     app.Configuration.GetValue("Payments:EnableLocalCancellation", false));

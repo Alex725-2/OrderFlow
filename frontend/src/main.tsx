@@ -5,6 +5,7 @@ import { api } from './api';
 import RedisDashboard from './RedisDashboard';
 import Payments from './Payments';
 import Architecture from './Architecture';
+import Diagnostics from './Diagnostics';
 import { createDemoOrder, paymentRouteLabel } from './paymentApi';
 import { money, scenarioLabel, statusLabel } from './types';
 import type { Dashboard, Order, OrderPage, PaymentRoute, Product, Scenario, Status } from './types';
@@ -13,7 +14,7 @@ import './styles.css';
 
 
 function Badge({ status }: { status: Status }) { return <span className={`badge ${status}`}><i />{statusLabel(status)}</span>; }
-const paths = { orders: '/', architecture: '/architecture', redis: '/redis', payments: '/payments' } as const;
+const paths = { orders: '/', architecture: '/architecture', redis: '/redis', payments: '/payments', diagnostics: '/diagnostics' } as const;
 type Page = keyof typeof paths;
 
 function readLocation() {
@@ -27,6 +28,10 @@ function App() {
   const [location, setLocation] = useState(readLocation);
   const view = location.page;
   const redisView = view === 'redis';
+  const diagnosticsView = view === 'diagnostics';
+  const pollOrders = !redisView && !diagnosticsView;
+  const title = view === 'orders' ? ru.ordersHeading : ru.architectureHeading;
+  const subtitle = view === 'orders' ? ru.ordersSubtitle : ru.architectureSubtitle;
   const paymentView = { active: view === 'payments', orderId: location.orderId };
   const lastOrderId = useRef('');
   const [products, setProducts] = useState<Product[]>([]);
@@ -56,7 +61,7 @@ function App() {
 
   useEffect(() => { selectedId.current = selected?.id ?? null; }, [selected?.id]);
   useEffect(() => {
-    if (redisView) return;
+    if (!pollOrders) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
@@ -75,7 +80,7 @@ function App() {
     }
     void sync();
     return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
-  }, [page, filter, refresh, redisView]);
+  }, [page, filter, refresh, pollOrders]);
   async function openOrder(order: Order) {
     lastOrderId.current = order.id;
     selectedId.current = order.id; setSelected(order);
@@ -94,13 +99,17 @@ function App() {
         <button className={!redisView && !paymentView.active && view === 'orders' ? 'active' : ''} aria-label={ru.overview} onClick={() => navigate('orders')}><LayoutDashboard size={18}/>{ru.overview}<span className="nav-count">01</span></button>
         <button className={!redisView && !paymentView.active && view === 'architecture' ? 'active' : ''} aria-label={ru.howItWorks} onClick={() => navigate('architecture')}><GitBranch size={18}/>{ru.howItWorks}<ArrowUpRight size={14} className="push"/></button>
         <button className={paymentView.active ? 'active' : ''} aria-label={ru.paymentNavigation} aria-current={paymentView.active ? 'page' : undefined} onClick={() => navigate('payments')}><CreditCard size={18}/>Payments</button>
+        <button className={diagnosticsView ? 'active' : ''} aria-current={diagnosticsView ? 'page' : undefined} onClick={() => navigate('diagnostics')}><Activity size={18}/>Diagnostics</button>
         <button className={redisView ? 'redis-nav active' : 'redis-nav'} aria-label="Мониторинг Redis" aria-current={redisView ? 'page' : undefined} onClick={() => navigate('redis')}><Layers3 size={18}/>Redis</button>
       </nav>
       <div className="sidebar-bottom"><div className="sandbox-card"><ShieldCheck size={21}/><strong>{ru.safePlace}</strong><p>{ru.sandboxDescription}</p><span>{ru.freeDemo} <ArrowUpRight size={14}/></span></div><div className="sidebar-footer"><span className="avatar">OF</span><div>{ru.demoName}<small>{ru.demoTagline}</small></div><span className="version">v1.0</span></div></div>
     </aside>
-    <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{redisView ? 'Redis' : paymentView.active ? 'Payments' : view === 'orders' ? ru.overview : ru.architecture}</strong></div>{!redisView && <span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span>}</header>
-    {redisView ? <div className="content"><RedisDashboard /></div> : <>
-    <div className="content"><div className="page-heading"><div><div className="eyebrow">{ru.eyebrow}</div><h1>{paymentView.active ? 'Payments' : view === 'orders' ? ru.ordersHeading : ru.architectureHeading}</h1><p>{paymentView.active ? ru.paymentSubtitle : view === 'orders' ? ru.ordersSubtitle : ru.architectureSubtitle}</p></div><button className="primary" onClick={() => setCreating(true)}><Plus size={17}/>{ru.createOrder}</button></div>
+    <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{redisView ? 'Redis' : diagnosticsView ? 'Diagnostics' : paymentView.active ? 'Payments' : view === 'orders' ? ru.overview : ru.architecture}</strong></div>{pollOrders && <span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span>}</header>
+    {redisView ? <div className="content"><RedisDashboard /></div> : diagnosticsView ? <div className="content">
+      <div className="page-heading"><div><h1>Diagnostics</h1><p>??????????? ???????? ? ?????????? ????????? ????????.</p></div></div>
+      <Diagnostics/>
+    </div> : <>
+    <div className="content"><div className="page-heading"><div><div className="eyebrow">{ru.eyebrow}</div><h1>{paymentView.active ? 'Payments' : title}</h1><p>{paymentView.active ? ru.paymentSubtitle : subtitle}</p></div><button className="primary" onClick={() => setCreating(true)}><Plus size={17}/>{ru.createOrder}</button></div>
     {error && <div className="error-banner" role="alert"><XCircle size={18}/><span>{error} {ru.checkServices}</span><button onClick={() => setRefresh(v => v + 1)}>{ru.retry}</button></div>}
     {paymentView.active ? <Payments key={paymentView.orderId} orderId={paymentView.orderId} recent={data.items} selectOrder={id => navigate('payments', id)}/>
       : view === 'architecture' ? <Architecture orderId={location.orderId || undefined}/> : <>
@@ -118,12 +127,12 @@ function App() {
     <div className="table-footer"><span>{data.total ? ru.showing((page - 1) * 10 + 1, Math.min(page * 10, data.total), data.total) : ru.noOrders}<span className="retention"> · {ru.retention}</span></span><div><button className="icon-button" aria-label={ru.previousPage} disabled={page === 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={16}/></button><span>{page}</span><button className="icon-button" aria-label={ru.nextPage} disabled={page * 10 >= data.total} onClick={() => setPage(p => p + 1)}><ChevronRight size={16}/></button></div></div></section>
     <div className="learning-grid"><article><span className="learning-icon"><Database size={20}/></span><div><h3>{ru.outboxHeading}</h3><p>{ru.outboxDescription}</p><button onClick={() => navigate('architecture')}>{ru.understandOutbox} <ArrowRight size={14}/></button></div></article><article><span className="learning-icon purple"><SlidersHorizontal size={20}/></span><div><h3>{ru.failuresHeading}</h3><p>{ru.failuresDescription}</p><button onClick={() => setCreating(true)}>{ru.tryFailure} <ArrowRight size={14}/></button></div></article></div></>}
     <footer className="main-footer"><span><Workflow size={14}/> {ru.footer}</span><span>.NET 8 <b>·</b> PostgreSQL <b>·</b> RabbitMQ <b>·</b> React</span></footer></div></>}</main>
-    {!redisView && creating && <CreateOrder products={products} close={() => setCreating(false)} created={receipt => {
+    {pollOrders && creating && <CreateOrder products={products} close={() => setCreating(false)} created={receipt => {
       setCreating(false); setPage(1); setFilter(''); setRefresh(v => v + 1);
       if (receipt.order && !paymentView.active) void openOrder(receipt.order);
       else navigate('payments', receipt.id);
     }}/ >}
-    {!redisView && selected && <OrderDetail order={selected} close={() => { selectedId.current = null; setSelected(null); }} openPayments={() => {
+    {pollOrders && selected && <OrderDetail order={selected} close={() => { selectedId.current = null; setSelected(null); }} openPayments={() => {
       selectedId.current = null; setSelected(null); navigate('payments', selected.id);
     }}/ >}
   </div>;

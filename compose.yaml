@@ -95,6 +95,7 @@ services:
     environment:
       <<: [*app-env, *redis-env]
       ASPNETCORE_ENVIRONMENT: Production
+      Diagnostics__WorkerUrl: http://worker:8082
     depends_on:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
@@ -107,6 +108,7 @@ services:
     build: { context: ., target: worker, args: { PROJECT: OrderFlow.Worker } }
     environment:
       <<: [*app-env, *redis-env]
+      Diagnostics__ListenUrl: http://0.0.0.0:8082
     depends_on:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }

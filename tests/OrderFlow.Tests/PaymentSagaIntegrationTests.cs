@@ -89,6 +89,22 @@ public sealed class PaymentSagaIntegrationTests
     }
 
     [SagaFact]
+    public async Task Public_diagnostics_reports_live_dependencies_and_hides_internal_fields()
+    {
+        await using var stand = await Stand.StartAsync();
+        await stand.StartGoAsync();
+        using var snapshot = await stand.Client.GetFromJsonAsync<JsonDocument>("/api/diagnostics");
+        var root = snapshot!.RootElement;
+        Assert.True(root.GetProperty("api").GetProperty("live").GetBoolean());
+        Assert.True(root.GetProperty("postgres").GetBoolean());
+        Assert.True(root.GetProperty("go").GetProperty("ready").GetBoolean());
+        Assert.True(root.GetProperty("goCounters").TryGetProperty("processingSteps", out _));
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("worker").GetProperty("live").ValueKind);
+        Assert.DoesNotContain("127.0.0.1", root.GetRawText());
+        Assert.DoesNotContain("password", root.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [SagaFact]
     public async Task Cancellation_before_inventory_and_late_success_survive_both_restarts()
     {
         await using var stand = await Stand.StartAsync();
@@ -248,6 +264,7 @@ public sealed class PaymentSagaIntegrationTests
                 ["RabbitMq:VirtualHost"] = Env("TEST_RABBIT_VHOST"), ["RabbitMq:Username"] = Env("TEST_RABBIT_USER"),
                 ["RabbitMq:Password"] = Env("TEST_RABBIT_PASSWORD"), ["Payments:GoEnabled"] = "true",
                 ["Payments:EnableLocalCancellation"] = "true",
+                ["Payments:HealthUrl"] = $"http://{httpAddr}",
                 ["Payments:GrpcUrl"] = $"http://{grpcAddr}", ["Payments:DeadlineSeconds"] = deadlineSeconds.ToString()
             };
             Factory = new Factory(settings);
