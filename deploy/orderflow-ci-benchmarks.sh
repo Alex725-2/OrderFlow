@@ -15,7 +15,7 @@ git rev-parse HEAD > "$output/sha.txt"
 
 docker image inspect orderflow-api:local orderflow-payments-go:local \
   "$(docker compose images -q worker)" "$(docker compose images -q web)" \
-  --format '{{join .RepoTags ","}} {{.Id}} {{.Os}}/{{.Architecture}} {{.Size}}' \
+  --format '{{json .RepoTags}} {{.Id}} {{.Os}}/{{.Architecture}} {{.Size}}' \
   > "$output/service-images.txt"
 
 docker build -f benchmarks/Dockerfile -t "$image" .
