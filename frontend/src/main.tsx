@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowRight, ArrowUpRight, Box, Check, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Database, GitBranch, Layers3, LayoutDashboard, LoaderCircle, Plus, Radio, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Workflow, X, XCircle, Zap } from 'lucide-react';
 import { api } from './api';
@@ -6,6 +6,7 @@ import RedisDashboard from './RedisDashboard';
 import Payments from './Payments';
 import Architecture from './Architecture';
 import Diagnostics from './Diagnostics';
+import StackComparison from './StackComparison';
 import { createDemoOrder, paymentRouteLabel } from './paymentApi';
 import { money, scenarioLabel, statusLabel } from './types';
 import type { Dashboard, Order, OrderPage, PaymentRoute, Product, Scenario, Status } from './types';
@@ -14,7 +15,7 @@ import './styles.css';
 
 
 function Badge({ status }: { status: Status }) { return <span className={`badge ${status}`}><i />{statusLabel(status)}</span>; }
-const paths = { orders: '/', architecture: '/architecture', redis: '/redis', payments: '/payments', diagnostics: '/diagnostics' } as const;
+const paths = { orders: '/', architecture: '/architecture', redis: '/redis', payments: '/payments', diagnostics: '/diagnostics', comparison: '/comparison' } as const;
 type Page = keyof typeof paths;
 
 function readLocation() {
@@ -29,7 +30,8 @@ function App() {
   const view = location.page;
   const redisView = view === 'redis';
   const diagnosticsView = view === 'diagnostics';
-  const pollOrders = !redisView && !diagnosticsView;
+  const comparisonView = view === 'comparison';
+  const pollOrders = !redisView && !diagnosticsView && !comparisonView;
   const title = view === 'orders' ? ru.ordersHeading : ru.architectureHeading;
   const subtitle = view === 'orders' ? ru.ordersSubtitle : ru.architectureSubtitle;
   const paymentView = { active: view === 'payments', orderId: location.orderId };
@@ -100,14 +102,18 @@ function App() {
         <button className={!redisView && !paymentView.active && view === 'architecture' ? 'active' : ''} aria-label={ru.howItWorks} onClick={() => navigate('architecture')}><GitBranch size={18}/>{ru.howItWorks}<ArrowUpRight size={14} className="push"/></button>
         <button className={paymentView.active ? 'active' : ''} aria-label={ru.paymentNavigation} aria-current={paymentView.active ? 'page' : undefined} onClick={() => navigate('payments')}><CreditCard size={18}/>Payments</button>
         <button className={diagnosticsView ? 'active' : ''} aria-current={diagnosticsView ? 'page' : undefined} onClick={() => navigate('diagnostics')}><Activity size={18}/>Diagnostics</button>
+        <button className={comparisonView ? 'active' : ''} aria-current={comparisonView ? 'page' : undefined} onClick={() => navigate('comparison')}><SlidersHorizontal size={18}/>.NET vs Go</button>
         <button className={redisView ? 'redis-nav active' : 'redis-nav'} aria-label="Мониторинг Redis" aria-current={redisView ? 'page' : undefined} onClick={() => navigate('redis')}><Layers3 size={18}/>Redis</button>
       </nav>
       <div className="sidebar-bottom"><div className="sandbox-card"><ShieldCheck size={21}/><strong>{ru.safePlace}</strong><p>{ru.sandboxDescription}</p><span>{ru.freeDemo} <ArrowUpRight size={14}/></span></div><div className="sidebar-footer"><span className="avatar">OF</span><div>{ru.demoName}<small>{ru.demoTagline}</small></div><span className="version">v1.0</span></div></div>
     </aside>
-    <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{redisView ? 'Redis' : diagnosticsView ? 'Diagnostics' : paymentView.active ? 'Payments' : view === 'orders' ? ru.overview : ru.architecture}</strong></div>{pollOrders && <span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span>}</header>
+    <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{redisView ? 'Redis' : diagnosticsView ? 'Diagnostics' : comparisonView ? '.NET vs Go' : paymentView.active ? 'Payments' : view === 'orders' ? ru.overview : ru.architecture}</strong></div>{pollOrders && <span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span>}</header>
     {redisView ? <div className="content"><RedisDashboard /></div> : diagnosticsView ? <div className="content">
       <div className="page-heading"><div><h1>Diagnostics</h1><p>??????????? ???????? ? ?????????? ????????? ????????.</p></div></div>
       <Diagnostics/>
+    </div> : comparisonView ? <div className="content">
+      <div className="page-heading"><div><h1>.NET vs Go</h1><p>Результаты воспроизводимого микробенчмарка.</p></div></div>
+      <StackComparison/>
     </div> : <>
     <div className="content"><div className="page-heading"><div><div className="eyebrow">{ru.eyebrow}</div><h1>{paymentView.active ? 'Payments' : title}</h1><p>{paymentView.active ? ru.paymentSubtitle : subtitle}</p></div><button className="primary" onClick={() => setCreating(true)}><Plus size={17}/>{ru.createOrder}</button></div>
     {error && <div className="error-banner" role="alert"><XCircle size={18}/><span>{error} {ru.checkServices}</span><button onClick={() => setRefresh(v => v + 1)}>{ru.retry}</button></div>}

@@ -1,0 +1,51 @@
+.stack-comparison {
+  margin-bottom: 24px;
+}
+
+.stack-comparison-intro {
+  padding: clamp(16px, 3vw, 24px);
+}
+
+.stack-comparison h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #355342;
+  font-size: 17px;
+}
+
+.stack-comparison h2 svg {
+  flex-shrink: 0;
+}
+
+.stack-comparison p {
+  margin-top: 8px;
+  color: #536b5c;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.stack-comparison caption {
+  padding: 8px 16px;
+  text-align: left;
+  color: #536b5c;
+  font-size: 13px;
+}
+
+.stack-comparison thead th,
+.stack-comparison tbody th,
+.stack-comparison td {
+  color: #425f4e;
+  font-size: 12px;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.stack-comparison tbody tr {
+  cursor: default;
+}
+
+.stack-comparison .table-scroll:focus-visible {
+  outline: 2px solid #256a4e;
+  outline-offset: -2px;
+}
