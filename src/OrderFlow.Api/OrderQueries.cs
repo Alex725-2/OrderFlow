@@ -13,6 +13,14 @@ internal static class OrderQueries
         var total = await query.CountAsync(ct);
         var orders = await query.OrderByDescending(x => x.CreatedAt)
             .Skip((Math.Min(page, 10000) - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        if (orders.Count > 0)
+        {
+            var ids = orders.Select(x => x.Id).ToArray();
+            var goOrders = (await db.PaymentSagas.Where(s => ids.Contains(s.OrderId))
+                .Select(s => s.OrderId).ToListAsync(ct)).ToHashSet();
+            foreach (var order in orders)
+                if (goOrders.Contains(order.Id)) order.PaymentRoute = "Go";
+        }
         return new(orders.Select(PublicText.ForDisplay).ToArray(), total, page, pageSize);
     }
 
@@ -20,7 +28,9 @@ internal static class OrderQueries
     {
         var order = await db.Orders.AsNoTracking().Include(x => x.Events.OrderBy(e => e.Id))
             .SingleOrDefaultAsync(x => x.Id == id, ct);
-        return order is null ? null : PublicText.ForDisplay(order);
+        if (order is null) return null;
+        if (await db.PaymentSagas.AnyAsync(x => x.OrderId == id, ct)) order.PaymentRoute = "Go";
+        return PublicText.ForDisplay(order);
     }
 
     internal static async Task<DashboardResponse> DashboardAsync(OrderDbContext db, CancellationToken ct)

@@ -21,7 +21,10 @@ describe('Russian user interface', () => {
     for (const label of Object.values(scenarioLabels)) expect(label).toMatch(/[А-Яа-яЁё]/);
   });
   it('localizes all timeline event titles and handles unknown events', () => {
-    expect(Object.keys(eventLabels)).toEqual(['OrderCreated', 'InventoryReserved', 'PaymentRetried', 'PaymentSucceeded', 'OrderCompleted', 'InventoryReleased', 'OrderFailed']);
+    expect(Object.keys(eventLabels)).toEqual([
+      'OrderCreated', 'InventoryReserved', 'PaymentRetried', 'PaymentSucceeded', 'OrderCompleted', 'InventoryReleased', 'OrderFailed',
+      'GoPaymentAttemptFailed', 'GoPaymentRequested', 'PaymentCancellationRequested', 'PaymentSucceededAfterCancellation', 'PaymentCompensationResolved',
+    ]);
     for (const type of Object.keys(eventLabels)) expect(eventLabel(type)).toMatch(/[А-Яа-яЁё]/);
     expect(eventLabel('OrderCreated')).toBe('Заказ создан');
     expect(eventLabel('UnknownTechnicalEvent')).toBe('Событие обработки заказа');

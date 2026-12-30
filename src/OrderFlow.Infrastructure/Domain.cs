@@ -28,6 +28,8 @@ public sealed class Order
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     public int PaymentAttempts { get; set; }
     public string? FailureReason { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string PaymentRoute { get; set; } = "DotNet";
     public List<OrderEvent> Events { get; set; } = [];
     public bool ReserveInventory()
     {

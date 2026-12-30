@@ -66,7 +66,8 @@ api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
 api.MapGet("/redis/mode", RedisStatsEndpoint.GetMode);
 api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode);
 api.MapGet("/products", () => Catalog.Products);
-api.MapPaymentEndpoints();
+api.MapPaymentEndpoints(app.Environment.IsDevelopment() &&
+    app.Configuration.GetValue("Payments:EnableLocalCancellation", false));
 api.MapGet("/orders", async (OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
     IOptions<RedisCacheOptions> redis, int? page, int? pageSize, OrderStatus? status, CancellationToken ct) => {
     var (p, size) = RedisCacheKeys.NormalizeOrdersList(page, pageSize);

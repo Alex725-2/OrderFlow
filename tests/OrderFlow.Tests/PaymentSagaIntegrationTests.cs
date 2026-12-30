@@ -55,6 +55,10 @@ public sealed class PaymentSagaIntegrationTests
             var saga = await stand.CreateAsync(scenario);
             await stand.WaitStateAsync(saga.OrderId, expected);
             await stand.AssertOrderAsync(saga.OrderId, attempts, releases);
+            using var details = await stand.Client.GetFromJsonAsync<JsonDocument>($"/api/orders/{saga.OrderId}");
+            Assert.Equal("Go", details!.RootElement.GetProperty("paymentRoute").GetString());
+            Assert.Contains(details.RootElement.GetProperty("events").EnumerateArray(),
+                e => e.GetProperty("type").GetString() == "GoPaymentRequested");
             using var status = await stand.Client.GetAsync($"/api/payments/demo-orders/{saga.OrderId}/payment");
             Assert.Equal(HttpStatusCode.OK, status.StatusCode);
             using var json = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
@@ -215,6 +219,7 @@ public sealed class PaymentSagaIntegrationTests
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
+            builder.UseEnvironment("Development");
             builder.ConfigureHostConfiguration(c => c.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }
@@ -242,6 +247,7 @@ public sealed class PaymentSagaIntegrationTests
                 ["RabbitMq:Host"] = "127.0.0.1", ["RabbitMq:Port"] = Env("TEST_RABBIT_PORT"),
                 ["RabbitMq:VirtualHost"] = Env("TEST_RABBIT_VHOST"), ["RabbitMq:Username"] = Env("TEST_RABBIT_USER"),
                 ["RabbitMq:Password"] = Env("TEST_RABBIT_PASSWORD"), ["Payments:GoEnabled"] = "true",
+                ["Payments:EnableLocalCancellation"] = "true",
                 ["Payments:GrpcUrl"] = $"http://{grpcAddr}", ["Payments:DeadlineSeconds"] = deadlineSeconds.ToString()
             };
             Factory = new Factory(settings);
