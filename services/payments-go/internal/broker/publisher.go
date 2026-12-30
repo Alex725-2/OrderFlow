@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/Alex725-2/OrderFlow/services/payments-go/internal/payment"
@@ -21,7 +22,37 @@ func dial(ctx context.Context, url string) (*amqp.Connection, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return amqp.DialConfig(url, amqp.Config{Dial: amqp.DefaultDial(3 * time.Second), Heartbeat: 5 * time.Second})
+	defaultDial := amqp.DefaultDial(3 * time.Second)
+	return amqp.DialConfig(url, amqp.Config{
+		Heartbeat: 5 * time.Second,
+		Dial: func(network, addr string) (net.Conn, error) {
+			conn, err := defaultDial(network, addr)
+			if err != nil {
+				return nil, err
+			}
+			// AMQP does not interrupt an active socket write when the publish context expires.
+			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+			return &boundedConnection{Conn: conn, writeTimeout: 3 * time.Second, stop: stop}, nil
+		},
+	})
+}
+
+type boundedConnection struct {
+	net.Conn
+	writeTimeout time.Duration
+	stop         func() bool
+}
+
+func (c *boundedConnection) Write(data []byte) (int, error) {
+	if err := c.Conn.SetWriteDeadline(time.Now().Add(c.writeTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(data)
+}
+
+func (c *boundedConnection) Close() error {
+	c.stop()
+	return c.Conn.Close()
 }
 
 func closeConnection(conn *amqp.Connection) error {

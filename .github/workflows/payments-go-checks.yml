@@ -6,6 +6,9 @@ on:
       - 'services/payments-go/**'
       - 'compose*.yaml'
       - 'deploy/rabbitmq.conf'
+      - 'src/**'
+      - 'frontend/**'
+      - 'contracts/proto/**'
       - '.github/workflows/payments-go-checks.yml'
   workflow_dispatch:
 
@@ -114,9 +117,22 @@ jobs:
           go test -race -count=1 -v -timeout=4m ./...
           go vet ./...
 
-      - name: Check readiness, resource limits and graceful SIGTERM exit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check restricted access, browser flow and graceful SIGTERM exit
         run: |
-          docker compose up --wait --wait-timeout 120 payments-go
+          docker compose exec -T rabbitmq rabbitmqctl add_user orderflow_payments local_ci_only_go
+          docker compose exec -T rabbitmq rabbitmqctl set_permissions -p / orderflow_payments \
+            '^orderflow-(go-payment-(commands|quarantine)|payments-(request|cancel|quarantine|attempt-failed|succeeded|failed|compensation-resolved))-v1$' \
+            '^orderflow-(go-payment-(commands|quarantine)|payments-(quarantine|attempt-failed|succeeded|failed|compensation-resolved))-v1$' \
+            '^orderflow-(go-payment-commands|payments-(request|cancel|quarantine))-v1$'
+          export PAYMENTS_AMQP_URL=amqp://orderflow_payments:local_ci_only_go@rabbitmq:5672/%2f
+          export PAYMENTS_GO_ENABLED=true
+          docker compose build api worker web
+          docker compose up --wait --wait-timeout 120 api worker web payments-go
+          node frontend/scripts/smoke.mjs http://127.0.0.1:5080
           service=$(docker compose ps -q payments-go)
           test "$(docker inspect "$service" --format '{{.State.Health.Status}}')" = healthy
           test "$(docker inspect "$service" --format '{{.HostConfig.ReadonlyRootfs}}')" = true

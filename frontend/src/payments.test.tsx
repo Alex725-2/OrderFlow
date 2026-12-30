@@ -49,16 +49,21 @@ describe('Payments', () => {
 
   it('renders actual retry, late result and compensation events with timestamps', () => {
     const html = renderToStaticMarkup(<PaymentDetails order={order} info={{ route, availability: 'available', payment: {
-      state: 'reversed', attempts: 2, reason: 'order_cancelled', updatedAt: '2026-12-30T12:00:02Z', compensation: 'Reversed',
+      state: 'Reversed', attempts: 2, reason: 'order_cancelled', updatedAt: '2026-12-30T12:00:02Z', compensation: 'Reversed',
       history: [
         { version: 1, kind: 'attempt_failed', attempts: 1, reason: 'simulated_unavailable', outcome: '', occurredAt: createdAt },
         { version: 2, kind: 'compensation_resolved', attempts: 2, reason: 'order_cancelled', outcome: 'Reversed', occurredAt: '2026-12-30T12:00:02Z' },
       ],
     } }}/>);
     for (const text of [id, 'CorrelationId', 'Временная ошибка', 'Попытка №1', 'Получен поздний успех оплаты',
-      'Возврат после списания', '2 с с момента создания заказа']) {
+      'Возвращён', 'Возврат после списания', '2 с с момента создания заказа']) {
       expect(html).toContain(text);
     }
+  });
+
+  it('shows a Go Saga that failed before payment was requested', () => {
+    const html = renderToStaticMarkup(<PaymentDetails order={order} info={{ route: { ...route, state: 'Failed' }, availability: 'not_started' }}/>);
+    expect(html).toContain('Платёж не запускался');
   });
 
   it('shows the .NET order journal on the default route without inventing a Go Saga', () => {

@@ -14,6 +14,7 @@ assert.equal(typeof WebSocket, 'function', 'Требуется Node.js 22 или
 const browser = process.env.ORDERFLOW_BROWSER || [
   process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
   process.env.ProgramFiles && join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+  process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Google/Chrome/Application/chrome.exe'),
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
 ].find(candidate => candidate && existsSync(candidate));
 assert(browser, 'Укажите путь к установленному Chromium, Chrome или Edge в ORDERFLOW_BROWSER.');
@@ -187,6 +188,15 @@ async function checkPages(goOrderId) {
     assert.equal(await client.evaluate("document.querySelector('main h1').textContent.trim()"), heading);
     if (heading === 'Payments') {
       await waitFor('загрузка платежа на мобильном экране', () => client.evaluate("!!document.querySelector('.payment-histories')"));
+    }
+    if (heading === 'Diagnostics') {
+      await waitFor('статусы в Diagnostics', () => client.evaluate("document.querySelector('main')?.innerText.includes('Go Payment Service')"));
+      const status = await getApi('/api/diagnostics');
+      assert.equal(status.api.live, true);
+      assert.equal(status.worker.ready, true);
+      assert.equal(status.go.ready, true);
+      assert.equal(status.postgres, true);
+      assert.equal(status.rabbitMq, true);
     }
     assert(await client.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), `Горизонтальный скролл страницы ${path} при 375 px.`);
   }

@@ -102,13 +102,13 @@ export function RedisDashboardView({ stats, history, busy, error, refresh, chang
 
     <div className="redis-panel redis-mode">
       <label htmlFor="redis-mode">Режим работы кэша</label>
-      <select id="redis-mode" value={stats?.mode ?? ''} disabled={!stats || changingMode}
+      <select id="redis-mode" value={stats?.mode ?? ''} disabled={!stats?.canChangeMode || changingMode}
         aria-describedby="redis-mode-note" onChange={event => changeMode(event.target.value as RedisMode)}>
         {!stats && <option value="">Загрузка режима…</option>}
         {Object.entries(modeNames).map(([mode, label]) =>
           <option key={mode} value={mode} disabled={mode === 'enabled' && !stats?.enabled}>{label}</option>)}
       </select>
-      <p id="redis-mode-note">Демонстрационный режим. Выбранное состояние Redis применяется ко всем пользователям приложения</p>
+      <p id="redis-mode-note">{stats?.canChangeMode ? 'Режим применяется ко всему локальному стенду.' : 'Переключение доступно на изолированном стенде.'}</p>
       {stats?.enabled === false && <p>Штатное кэширование выключено в конфигурации API.</p>}
       {changingMode && <p role="status">Изменение режима…</p>}
       {modeError && <p role="alert">{modeError}</p>}

@@ -43,6 +43,17 @@ Idempotency-Key: 40c61dac-6ff9-443b-863c-d76ee55cd8b7
 
 ## Переключение режима Redis
 
-`GET /api/redis/mode` возвращает объект вида `{"mode":"enabled"}`. Для изменения отправьте такой же объект в `PUT /api/redis/mode` с `Content-Type: application/json`. Допустимые значения с учётом регистра — `enabled`, `disabled`, `simulatedFailure`.
+`GET /api/redis/mode` возвращает объект вида `{"mode":"enabled"}`. В изолированной среде Development с `Redis__EnableDemoModeChanges=true` для изменения отправьте такой же объект в `PUT /api/redis/mode` с `Content-Type: application/json`. Production предоставляет чтение статистики и режима. Допустимые значения с учётом регистра — `enabled`, `disabled`, `simulatedFailure`.
 
 Успешное изменение возвращает 200 и установленный режим. Недопустимое или отсутствующее значение возвращает 400. Попытка установить `enabled` при отключённом в конфигурации Redis возвращает 409. Настройка действует на всех посетителей процесса API и сбрасывается до значения из конфигурации при перезапуске. Запросы к режиму входят в общий лимит API в 600 запросов в минуту.
+
+## Go Payment Service
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/payments/capabilities` | `goEnabled` сообщает, принимает ли API новые Go-заказы |
+| `POST /api/payments/demo-orders` | Создание Go-заказа с тем же телом и заголовком `Idempotency-Key`, что и у `POST /api/orders`. Ответ содержит `orderId`, `paymentId` и состояние Saga |
+| `GET /api/payments/demo-orders/{orderId}/payment` | Состояние Saga и, при наличии, платёж и его фактическая история |
+| `GET /api/diagnostics` | Кэшированный снимок доступности сервисов и счётчиков |
+
+В ответах списка и карточки заказа `paymentRoute` принимает `DotNet` или `Go`. Данные доступны по HTTP через ASP.NET API. Запрос чтения Go возвращает `available` при успешном получении платежа, `pending` пока запись формируется, `not_started` при отказе до запуска платежа. При сбое Go возвращаются HTTP 503 и сохранённая Saga. Лимит создания составляет 20 запросов за минуту для .NET и 10 для Go на процесс API. Публичная отмена отсутствует. Внутренние команды доступны на изолированном стенде с явной конфигурацией Development.

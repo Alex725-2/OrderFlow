@@ -37,7 +37,7 @@ public sealed class PaymentSaga
 
     public async Task RequestAsync(Order order, IPublishEndpoint publish, DateTimeOffset now, CancellationToken ct)
     {
-        order.Record("GoPaymentRequested", "??????? ?????? ????????? ? Outbox .NET ??? ???????? Go Payment Service.");
+        order.Record("GoPaymentRequested", "Команда оплаты сохранена в Outbox .NET для передачи Go Payment Service.");
         await publish.Publish(new RequestPaymentV1(PaymentId, OrderId, AmountMinor(order), "USD", ScenarioName(order.Scenario),
             now, DeadlineAtUtc), x => {
             x.MessageId = RequestMessageId;

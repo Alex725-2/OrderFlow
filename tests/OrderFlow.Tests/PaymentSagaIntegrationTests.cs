@@ -63,7 +63,11 @@ public sealed class PaymentSagaIntegrationTests
             Assert.Equal(HttpStatusCode.OK, status.StatusCode);
             using var json = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
             Assert.Equal("available", json.RootElement.GetProperty("availability").GetString());
-            Assert.Equal(attempts, json.RootElement.GetProperty("payment").GetProperty("attempts").GetInt32());
+            var payment = json.RootElement.GetProperty("payment");
+            Assert.Equal(attempts, payment.GetProperty("attempts").GetInt32());
+            var expectedState = expected == PaymentSagaState.Completed ? "Succeeded" :
+                scenario == DemoScenario.TerminalFailure ? "Declined" : "RetryExhausted";
+            Assert.Equal(expectedState, payment.GetProperty("state").GetString());
         }
 
         await stand.VerifyRepeatedCommandAsync();
@@ -102,6 +106,24 @@ public sealed class PaymentSagaIntegrationTests
         Assert.Equal(JsonValueKind.Null, root.GetProperty("worker").GetProperty("live").ValueKind);
         Assert.DoesNotContain("127.0.0.1", root.GetRawText());
         Assert.DoesNotContain("password", root.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        using var production = stand.CreateProductionFactory();
+        using var client = production.CreateClient();
+        using var cancel = await client.PostAsync($"/api/payments/demo-orders/{Guid.NewGuid()}/cancel", null);
+        Assert.Equal(HttpStatusCode.NotFound, cancel.StatusCode);
+        using var redisMode = await client.PutAsJsonAsync("/api/redis/mode", new { mode = "disabled" });
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, redisMode.StatusCode);
+
+        var order = new Order { CustomerName = "Synthetic inventory fault", ProductId = "keyboard", ProductName = "Keyboard",
+            Quantity = 1, UnitPrice = 89m, RequestId = Guid.NewGuid() };
+        order.Fail("Inventory fault", 0);
+        await using var db = stand.OpenDb();
+        db.Orders.Add(order);
+        db.PaymentSagas.Add(new PaymentSaga { OrderId = order.Id, State = PaymentSagaState.Failed, DeadlineAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        using var result = await client.GetFromJsonAsync<JsonDocument>($"/api/payments/demo-orders/{order.Id}/payment");
+        Assert.Equal("not_started", result!.RootElement.GetProperty("availability").GetString());
+        Assert.False(result.RootElement.TryGetProperty("payment", out _));
     }
 
     [SagaFact]
@@ -231,11 +253,11 @@ public sealed class PaymentSagaIntegrationTests
 
     private sealed record SagaView(Guid OrderId, Guid PaymentId);
 
-    private sealed class Factory(Dictionary<string, string?> settings) : WebApplicationFactory<Program>
+    private sealed class Factory(Dictionary<string, string?> settings, string environment = "Development") : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
-            builder.UseEnvironment("Development");
+            builder.UseEnvironment(environment);
             builder.ConfigureHostConfiguration(c => c.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }
@@ -282,6 +304,9 @@ public sealed class PaymentSagaIntegrationTests
             }
             catch { await stand.DisposeAsync(); throw; }
         }
+
+        public WebApplicationFactory<Program> CreateProductionFactory() => new Factory(
+            new Dictionary<string, string?>(settings) { ["Redis:EnableDemoModeChanges"] = "true" }, "Production");
 
         public OrderDbContext OpenDb() => new(new DbContextOptionsBuilder<OrderDbContext>()
             .UseNpgsql(settings["ConnectionStrings:Database"]).Options);

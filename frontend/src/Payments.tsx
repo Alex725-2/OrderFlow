@@ -18,13 +18,13 @@ const sagaStates: Record<string, string> = {
 };
 
 const paymentStates: Record<string, string> = {
-  pending: 'Ожидает попытку',
-  retry_scheduled: 'Назначена повторная попытка',
-  succeeded: 'Выполнен',
-  declined: 'Отклонён',
-  retry_exhausted: 'Попытки исчерпаны',
-  voided: 'Отменён до списания',
-  reversed: 'Возвращён',
+  Pending: 'Ожидает попытку',
+  RetryScheduled: 'Назначена повторная попытка',
+  Succeeded: 'Выполнен',
+  Declined: 'Отклонён',
+  RetryExhausted: 'Попытки исчерпаны',
+  Voided: 'Отменён до списания',
+  Reversed: 'Возвращён',
 };
 
 const outcomes: Record<string, string> = {
@@ -77,6 +77,7 @@ export function PaymentDetails({ order, info, paymentError }: { order: Order; in
   const payment = info?.payment;
   const saga = info?.route;
   const paymentState = payment ? paymentStates[payment.state] ?? payment.state
+    : info?.availability === 'not_started' ? 'Платёж не запускался'
     : info?.availability === 'pending' ? 'Платёж ещё регистрируется'
     : info?.availability === 'unavailable' || paymentError ? 'Временно недоступен'
     : 'Загружается…';

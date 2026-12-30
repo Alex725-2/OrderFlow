@@ -13,6 +13,8 @@ internal sealed class PaymentStatusGateway(PaymentRouting routing) : IDisposable
     public async Task<IResult> ReadAsync(PaymentSaga saga, CancellationToken ct)
     {
         var route = PaymentEndpoints.View(saga);
+        if (saga.State == PaymentSagaState.Failed && saga.PaymentVersion == 0 && !saga.InventoryReserved)
+            return Results.Ok(new { route, availability = "not_started" });
         if (channel is null) return Results.Json(new { route, availability = "unavailable" }, statusCode: 503);
         try
         {

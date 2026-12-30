@@ -32,6 +32,8 @@ builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
     // Global limits intentionally avoid trusting spoofable client IP headers behind proxies.
     o.AddFixedWindowLimiter("read", x => { x.PermitLimit = 600; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
+    o.AddFixedWindowLimiter("health", x => { x.PermitLimit = 90; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
+    o.AddFixedWindowLimiter("create-go", x => { x.PermitLimit = 10; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
     o.AddFixedWindowLimiter("create", x => { x.PermitLimit = 20; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
 });
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 4096);
@@ -61,13 +63,14 @@ app.UseStatusCodePages(async context => {
 });
 app.UseRateLimiter();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
-app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
+app.MapGet("/health/live", () => Results.Ok(new { status = "alive" })).RequireRateLimiting("health");
 app.MapGet("/health/ready", async (OrderDbContext db, CancellationToken ct) =>
-    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
+    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503)).RequireRateLimiting("health");
 var api = app.MapGroup("/api").RequireRateLimiting("read");
 api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
 api.MapGet("/redis/mode", RedisStatsEndpoint.GetMode);
-api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode);
+if (RedisStatsEndpoint.CanChangeMode(app.Environment, app.Configuration))
+    api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode).RequireRateLimiting("health");
 api.MapGet("/diagnostics", async (DiagnosticsSnapshot snapshot, CancellationToken ct) =>
     Results.Ok(await snapshot.ReadAsync(ct)));
 api.MapGet("/products", () => Catalog.Products);

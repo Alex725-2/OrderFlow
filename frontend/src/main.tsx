@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowRight, ArrowUpRight, Box, Check, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Database, GitBranch, Layers3, LayoutDashboard, LoaderCircle, Plus, Radio, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Workflow, X, XCircle, Zap } from 'lucide-react';
 import { api } from './api';
@@ -109,7 +109,7 @@ function App() {
     </aside>
     <main><header className="topbar"><div className="breadcrumb">{ru.workspace} <ChevronRight size={13}/><strong>{redisView ? 'Redis' : diagnosticsView ? 'Diagnostics' : comparisonView ? '.NET vs Go' : paymentView.active ? 'Payments' : view === 'orders' ? ru.overview : ru.architecture}</strong></div>{pollOrders && <span className={`live-pill ${error ? 'offline' : ''}`}><Radio size={13}/>{error ? ru.reconnecting : lastSync ? ru.liveDemo : ru.connecting}</span>}</header>
     {redisView ? <div className="content"><RedisDashboard /></div> : diagnosticsView ? <div className="content">
-      <div className="page-heading"><div><h1>Diagnostics</h1><p>??????????? ???????? ? ?????????? ????????? ????????.</p></div></div>
+      <div className="page-heading"><div><h1>Diagnostics</h1><p>Доступность сервисов и показатели обработки платежей.</p></div></div>
       <Diagnostics/>
     </div> : comparisonView ? <div className="content">
       <div className="page-heading"><div><h1>.NET vs Go</h1><p>Результаты воспроизводимого микробенчмарка.</p></div></div>

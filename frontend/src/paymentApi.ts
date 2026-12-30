@@ -20,7 +20,7 @@ export interface PaymentRead {
     deadlineAtUtc: string;
     cancellationReason: string | null;
   };
-  availability: 'available' | 'pending' | 'unavailable';
+  availability: 'available' | 'pending' | 'unavailable' | 'not_started';
   payment?: {
     state: string;
     attempts: number;

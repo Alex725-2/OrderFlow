@@ -11,7 +11,7 @@ internal static class PaymentEndpoints
     public static void MapPaymentEndpoints(this RouteGroupBuilder api, bool enableLocalCancellation)
     {
         var payments = api.MapGroup("/payments/demo-orders");
-        payments.MapPost("", CreateAsync).RequireRateLimiting("create");
+        payments.MapPost("", CreateAsync).RequireRateLimiting("create-go");
         api.MapGet("/payments/capabilities", (PaymentRouting routing) => Results.Ok(new { routing.GoEnabled }));
         if (enableLocalCancellation)
             payments.MapPost("/{orderId:guid}/cancel", CancelAsync).RequireRateLimiting("create");
