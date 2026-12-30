@@ -1,0 +1,45 @@
+x-payments-container: &payments-container
+  image: orderflow-payments-go:local
+  build: { context: services/payments-go }
+  networks: [backend]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 128m
+  cpus: 0.3
+  pids_limit: 64
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  payments-go-migrate:
+    <<: *payments-container
+    entrypoint: ["/usr/local/bin/payments-migrate"]
+    environment:
+      PAYMENTS_MIGRATOR_URL: "${PAYMENTS_MIGRATOR_URL:?Set PAYMENTS_MIGRATOR_URL in .env}"
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck: { disable: true }
+    restart: "no"
+
+  payments-go:
+    <<: *payments-container
+    environment:
+      PAYMENTS_DATABASE_URL: "${PAYMENTS_DATABASE_URL:?Set PAYMENTS_DATABASE_URL in .env}"
+      PAYMENTS_AMQP_URL: "${PAYMENTS_AMQP_URL:?Set PAYMENTS_AMQP_URL in .env}"
+      PAYMENTS_HTTP_ADDR: "0.0.0.0:8081"
+      PAYMENTS_GRPC_ADDR: "0.0.0.0:9091"
+      GOMEMLIMIT: "96MiB"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      payments-go-migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    stop_grace_period: 20s
+
+  api:
+    environment:
+      Payments__GoEnabled: "${PAYMENTS_GO_ENABLED:-false}"
+      Payments__GrpcUrl: "http://payments-go:9091"
+      Payments__HealthUrl: "http://payments-go:8081"
