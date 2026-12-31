@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OrderFlow.Contracts;
+using OrderFlow.Contracts.Payments.V1;
 
 namespace OrderFlow.Infrastructure;
 
@@ -28,6 +29,14 @@ public static class ServiceSetup
     }
     public static void ConfigureRabbit(this IRabbitMqBusFactoryConfigurator bus, IConfiguration config)
     {
+        bus.Message<RequestPaymentV1>(m => m.SetEntityName(PaymentTopology.Request));
+        bus.Message<CancelPaymentV1>(m => m.SetEntityName(PaymentTopology.Cancel));
+        bus.Message<PaymentAttemptFailedV1>(m => m.SetEntityName(PaymentTopology.AttemptFailed));
+        bus.Message<PaymentSucceededV1>(m => m.SetEntityName(PaymentTopology.Succeeded));
+        bus.Message<PaymentFailedV1>(m => m.SetEntityName(PaymentTopology.Failed));
+        bus.Message<PaymentCompensationResolvedV1>(m => m.SetEntityName(PaymentTopology.CompensationResolved));
+        bus.Publish<RequestPaymentV1>(p => p.BindQueue(PaymentTopology.CommandsQueue, PaymentTopology.CommandsQueue, BindPaymentQueue));
+        bus.Publish<CancelPaymentV1>(p => p.BindQueue(PaymentTopology.CommandsQueue, PaymentTopology.CommandsQueue, BindPaymentQueue));
         // Издатель объявляет очереди и их обменники при публикации.
         bus.Publish<OrderCreated>(p => p.BindQueue("orderflow-inventory", "orderflow-inventory", _ => { }));
         bus.Publish<InventoryReserved>(p => p.BindQueue("orderflow-payment", "orderflow-payment", _ => { }));
@@ -46,9 +55,16 @@ public static class ServiceSetup
             q.SetQueueArgument("x-overflow", "reject-publish");
             q.SetQueueArgument("x-dead-letter-strategy", "at-least-once");
         }));
-        bus.Host(config["RabbitMq:Host"] ?? "localhost", config["RabbitMq:VirtualHost"] ?? "/", h => {
+        bus.Host(config["RabbitMq:Host"] ?? "localhost", config.GetValue<ushort?>("RabbitMq:Port") ?? 5672,
+            config["RabbitMq:VirtualHost"] ?? "/", h => {
             h.Username(config["RabbitMq:Username"] ?? throw new InvalidOperationException("Set RabbitMq__Username."));
             h.Password(config["RabbitMq:Password"] ?? throw new InvalidOperationException("Set RabbitMq__Password."));
         });
+    }
+
+    private static void BindPaymentQueue(IRabbitMqQueueBindingConfigurator q)
+    {
+        q.SetQueueArgument("x-dead-letter-exchange", PaymentTopology.Quarantine);
+        q.SetQueueArgument("x-dead-letter-routing-key", PaymentTopology.QuarantineQueue);
     }
 }

@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package orderflow.payments.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Alex725-2/OrderFlow/services/payments-go/internal/rpc/paymentspb";
+option csharp_namespace = "OrderFlow.Payments.V1";
+
+service PaymentService {
+  rpc GetPaymentStatus(GetPaymentStatusRequest) returns (GetPaymentStatusResponse);
+}
+
+message GetPaymentStatusRequest {
+  string payment_id = 1;
+}
+
+message GetPaymentStatusResponse {
+  string payment_id = 1;
+  string order_id = 2;
+  PaymentState state = 3;
+  int32 version = 4;
+  int32 attempts = 5;
+  string reason = 6;
+  google.protobuf.Timestamp updated_at = 7;
+  repeated PaymentHistoryEntry history = 8;
+  string compensation = 9;
+}
+
+enum PaymentState {
+  PAYMENT_STATE_UNSPECIFIED = 0;
+  PAYMENT_STATE_PENDING = 1;
+  PAYMENT_STATE_RETRY_SCHEDULED = 2;
+  PAYMENT_STATE_SUCCEEDED = 3;
+  PAYMENT_STATE_DECLINED = 4;
+  PAYMENT_STATE_RETRY_EXHAUSTED = 5;
+  PAYMENT_STATE_VOIDED = 6;
+  PAYMENT_STATE_REVERSED = 7;
+}
+
+message PaymentHistoryEntry {
+  int32 version = 1;
+  string kind = 2;
+  int32 attempts = 3;
+  string reason = 4;
+  string outcome = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}

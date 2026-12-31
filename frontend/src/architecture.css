@@ -1,0 +1,153 @@
+.service-architecture {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 24px;
+  color: #355342;
+}
+
+.service-architecture-panel {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid #e0e9e2;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.service-architecture h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+}
+
+.service-architecture h3 {
+  margin-top: 20px;
+  font-size: 14px;
+}
+
+.service-architecture p {
+  color: #536b5c;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.service-architecture-panel > p {
+  margin-top: 12px;
+}
+
+.architecture-connections,
+.architecture-steps {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+}
+
+.architecture-connections li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(100px, .75fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid #e7eee9;
+}
+
+.architecture-connection-route {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.architecture-protocol {
+  justify-self: start;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #eef5ef;
+  color: #3d634b;
+  font-size: 12px;
+}
+
+.architecture-ownership,
+.architecture-patterns article {
+  padding: 14px;
+  border-radius: 7px;
+  background: #f0f5f1;
+}
+
+.architecture-payment-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: #256a4e;
+  text-decoration: underline;
+  font-size: 13px;
+}
+
+.architecture-scenarios,
+.architecture-patterns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.architecture-scenarios details {
+  border: 1px solid #e0e9e2;
+  border-radius: 7px;
+}
+
+.architecture-scenarios summary {
+  cursor: pointer;
+  padding: 13px;
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.architecture-scenarios summary:focus-visible,
+.architecture-payment-link:focus-visible {
+  outline: 2px solid #256a4e;
+  outline-offset: 2px;
+}
+
+.architecture-steps {
+  margin: 0;
+  padding: 0 12px 12px;
+}
+
+.architecture-steps li {
+  display: grid;
+  justify-items: start;
+  font-size: 13px;
+}
+
+.architecture-steps svg {
+  margin: 4px 0 4px 10px;
+}
+
+.architecture-steps li > div {
+  width: 100%;
+  padding: 10px;
+  border-radius: 5px;
+  background: #f0f5f1;
+}
+
+.architecture-steps p,
+.architecture-patterns p {
+  margin-top: 4px;
+}
+
+.architecture-patterns h3 {
+  margin-top: 7px;
+}
+
+@media (max-width: 760px) {
+  .architecture-connections li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding-inline: 0;
+  }
+}

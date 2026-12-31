@@ -86,7 +86,7 @@ public sealed class RedisReadContractTests
     [InlineData(false)]
     public async Task Demo_mode_http_contract_is_global_and_validates_input(bool configured)
     {
-        using var factory = new TestApiFactory(configured).WithWebHostBuilder(builder =>
+        using var factory = new TestApiFactory(configured, enableDemo: true).WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostedService>();
@@ -181,15 +181,17 @@ public sealed class RedisReadContractTests
         Assert.Null(RedisDiagnostics.Parse("# Server\nredis_version:7.4.8", 0).KeyCount);
     }
 
-    private sealed class TestApiFactory(bool redisEnabled = true) : WebApplicationFactory<Program>
+    private sealed class TestApiFactory(bool redisEnabled = true, bool enableDemo = false) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
+            builder.UseEnvironment(enableDemo ? "Development" : "Production");
             builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:Database"] = "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused",
                     ["RabbitMq:Username"] = "unused", ["RabbitMq:Password"] = "unused",
+                    ["Redis:EnableDemoModeChanges"] = enableDemo ? "true" : "false",
                     ["Redis:Enabled"] = redisEnabled ? "true" : "false", ["Redis:ConnectionString"] = "redis.invalid:6379"
                 }));
             return base.CreateHost(builder);

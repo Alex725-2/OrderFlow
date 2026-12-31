@@ -1,0 +1,238 @@
+name: Payments Go container checks
+
+on:
+  push:
+    branches: [feature/orderflow-go]
+  pull_request:
+    paths:
+      - 'services/payments-go/**'
+      - 'compose*.yaml'
+      - 'deploy/rabbitmq.conf'
+      - 'deploy/orderflow-go-smoke.sh'
+      - 'deploy/check-orderflow-container.sh'
+      - 'deploy/check-payments-rabbitmq.go'
+      - 'deploy/check-orderflow-restore.sh'
+      - 'deploy/orderflow-ci-benchmarks.sh'
+      - 'benchmarks/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'frontend/**'
+      - 'contracts/proto/**'
+      - '.github/workflows/payments-go-checks.yml'
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: compose.yaml:compose.payments.yaml
+      COMPOSE_PROJECT_NAME: payments-check-${{ github.run_id }}-${{ github.run_attempt }}
+      POSTGRES_PASSWORD: local_ci_only_pg
+      RABBITMQ_PASSWORD: local_ci_only_amqp
+      PAYMENTS_MIGRATOR_URL: postgres://orderflow_payments_migrator:local_ci_only_migrator@postgres:5432/orderflow_payments?sslmode=disable
+      PAYMENTS_DATABASE_URL: postgres://orderflow_payments_app:local_ci_only_app@postgres:5432/orderflow_payments?sslmode=disable
+      PAYMENTS_AMQP_URL: amqp://orderflow:local_ci_only_amqp@rabbitmq:5672/%2F
+    steps:
+      - uses: actions/checkout@v6
+      - name: Record checked-out revision
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: services/payments-go/go.mod
+          cache-dependency-path: services/payments-go/go.sum
+
+      - name: Validate merged Compose and build both image stages
+        run: |
+          docker compose config --quiet
+          docker compose config --format json | jq -e '
+            .networks.backend.internal == true and
+            (.services["payments-go"].ports // [] | length == 0) and
+            (.services["payments-go"].networks | keys == ["backend"]) and
+            (.services["payments-go"].environment | has("PAYMENTS_MIGRATOR_URL") | not) and
+            (.services["payments-go-migrate"].environment | has("PAYMENTS_DATABASE_URL") | not) and
+            .services.api.environment.Payments__GoEnabled == "false"' >/dev/null
+          docker compose build payments-go
+          docker image inspect orderflow-payments-go:local \
+            --format 'size_bytes={{.Size}} user={{.Config.User}} stop_signal={{.Config.StopSignal}}'
+          test "$(docker image inspect orderflow-payments-go:local --format '{{.Config.User}}')" = 65532:65532
+          docker image inspect orderflow-payments-go:local | jq -e '
+            [.[0].Config.Env[] | select(startswith("PAYMENTS_"))] | length == 0' >/dev/null
+
+      - name: Expose test dependencies to the Linux runner loopback only
+        run: |
+          cat > "$RUNNER_TEMP/payments-ci.yaml" <<'YAML'
+          services:
+            postgres:
+              ports: ["127.0.0.1:55439:5432"]
+              networks: [backend, runner]
+            rabbitmq:
+              ports: ["127.0.0.1:5678:5672"]
+              networks: [backend, runner]
+          networks:
+            runner: {}
+          YAML
+          # Tests spawn helper scripts from different working directories.
+          echo "COMPOSE_FILE=$GITHUB_WORKSPACE/compose.yaml:$GITHUB_WORKSPACE/compose.payments.yaml:$RUNNER_TEMP/payments-ci.yaml" >> "$GITHUB_ENV"
+          rabbit_ctl="$RUNNER_TEMP/payments-ci-rabbit-ctl"
+          cat > "$rabbit_ctl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case "${1:-}" in
+            stop_app|start_app) exec docker compose exec -T rabbitmq rabbitmqctl "$1" ;;
+            *) exit 2 ;;
+          esac
+          SH
+          chmod +x "$rabbit_ctl"
+          echo "ORDERFLOW_TEST_RABBIT_CTL=$rabbit_ctl" >> "$GITHUB_ENV"
+
+      - name: Bootstrap isolated PostgreSQL 16 and run migrations twice
+        run: |
+          docker compose up --wait --wait-timeout 120 postgres rabbitmq
+          docker compose exec -T postgres sh -ec '
+            export PGPASSWORD="$POSTGRES_PASSWORD"
+            psql -h 127.0.0.1 -U orderflow -d postgres -v ON_ERROR_STOP=1
+          ' < services/payments-go/migrations/bootstrap.psql
+          docker compose exec -T postgres sh -ec '
+            export PGPASSWORD="$POSTGRES_PASSWORD"
+            psql -h 127.0.0.1 -U orderflow -d postgres -v ON_ERROR_STOP=1
+          ' <<'SQL'
+          ALTER ROLE orderflow_payments_migrator PASSWORD 'local_ci_only_migrator';
+          ALTER ROLE orderflow_payments_app PASSWORD 'local_ci_only_app';
+          SQL
+          version=$(docker compose exec -T postgres psql -X -U orderflow -d postgres -Atc 'SHOW server_version_num')
+          test "$((version / 10000))" -eq 16
+          docker compose run --rm --no-deps payments-go-migrate
+          docker compose run --rm --no-deps payments-go-migrate
+
+      - name: Race detector with PostgreSQL 16 and RabbitMQ integration
+        run: |
+          export ORDERFLOW_TEST_DB=${PAYMENTS_DATABASE_URL/@postgres:5432/@127.0.0.1:55439}
+          export ORDERFLOW_TEST_AMQP=${PAYMENTS_AMQP_URL/@rabbitmq:5672/@127.0.0.1:5678}
+          export ORDERFLOW_TEST_SERVICE_EXE="$RUNNER_TEMP/payments-race"
+          export ORDERFLOW_TEST_PG_CTL="$RUNNER_TEMP/payments-ci-pg-ctl"
+          export ORDERFLOW_TEST_PG_DATA="$RUNNER_TEMP/pg"
+          export CGO_ENABLED=1
+          cat > "$ORDERFLOW_TEST_PG_CTL" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case " $* " in
+            *' stop '*) exec docker compose stop postgres ;;
+            *' start '*) exec docker compose up --wait --wait-timeout 60 postgres ;;
+            *) exit 2 ;;
+          esac
+          SH
+          chmod +x "$ORDERFLOW_TEST_PG_CTL"
+          cd services/payments-go
+          go build -race -o "$ORDERFLOW_TEST_SERVICE_EXE" ./cmd/payments
+          go test -race -count=1 -v -timeout=4m ./...
+          go vet ./...
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-dotnet@v5
+        with: { global-json-file: global.json }
+
+      - name: Verify the full .NET and Go Saga on Linux
+        run: |
+          docker compose exec -T postgres createdb -U orderflow orderflow_saga_test
+          docker compose exec -T rabbitmq rabbitmqctl add_vhost orderflow_saga_test
+          docker compose exec -T rabbitmq rabbitmqctl set_permissions -p orderflow_saga_test orderflow '.*' '.*' '.*'
+          export TEST_DATABASE="Host=127.0.0.1;Port=55439;Database=orderflow_saga_test;Username=orderflow;Password=$POSTGRES_PASSWORD"
+          export TEST_RABBIT_PORT=5678 TEST_RABBIT_VHOST=orderflow_saga_test TEST_RABBIT_USER=orderflow TEST_RABBIT_PASSWORD="$RABBITMQ_PASSWORD"
+          export ORDERFLOW_TEST_SERVICE_EXE="$RUNNER_TEMP/payments-race"
+          export ORDERFLOW_TEST_DB=${PAYMENTS_DATABASE_URL/@postgres:5432/@127.0.0.1:55439}
+          export ORDERFLOW_TEST_AMQP="amqp://orderflow:$RABBITMQ_PASSWORD@127.0.0.1:5678/orderflow_saga_test"
+          export ORDERFLOW_SAGA_INTEGRATION=1
+          dotnet test -c Release --filter 'Category=PaymentSagaIntegration' \
+            --results-directory "$RUNNER_TEMP/payment-saga" --logger 'trx;LogFileName=saga.trx'
+          python3 - "$RUNNER_TEMP/payment-saga/saga.trx" <<'PY'
+          import sys
+          from xml.etree import ElementTree
+
+          results = ElementTree.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          outcomes = [result.get("outcome") for result in results]
+          if outcomes != ["Passed"] * 5:
+              raise SystemExit(f"Expected five passing Saga tests, got {outcomes}")
+          PY
+
+      - name: Check restricted access, browser flow and graceful SIGTERM exit
+        run: |
+          docker compose exec -T rabbitmq rabbitmqctl add_user orderflow_payments local_ci_only_go
+          docker compose exec -T rabbitmq rabbitmqctl set_permissions -p / orderflow_payments \
+            '^orderflow-(go-payment-(commands|quarantine)|payments-(request|cancel|quarantine|attempt-failed|succeeded|failed|compensation-resolved))-v1$' \
+            '^orderflow-(go-payment-(commands|quarantine)|payments-(quarantine|attempt-failed|succeeded|failed|compensation-resolved))-v1$' \
+            '^orderflow-(go-payment-commands|payments-(request|cancel|quarantine))-v1$'
+          export PAYMENTS_AMQP_URL=amqp://orderflow_payments:local_ci_only_go@rabbitmq:5672/%2f
+          export ORDERFLOW_CI_RESTRICTED_AMQP=${PAYMENTS_AMQP_URL/@rabbitmq:5672/@127.0.0.1:5678}
+          export ORDERFLOW_CI_ADMIN_AMQP="amqp://orderflow:$RABBITMQ_PASSWORD@127.0.0.1:5678/%2f"
+          (cd services/payments-go && go run ../../deploy/check-payments-rabbitmq.go)
+          export PAYMENTS_GO_ENABLED=true
+          docker compose build api worker web
+          docker compose up --wait --wait-timeout 120 api worker web payments-go
+          service=$(docker compose ps -q payments-go)
+          worker=$(docker compose ps -q worker)
+          benchmark_dir="$RUNNER_TEMP/orderflow-benchmarks"
+          mkdir -p "$benchmark_dir"
+          docker inspect "$service" --format '{{json .State}}' | jq '{
+            containerStartedAt: .StartedAt,
+            earliestRecordedSuccessfulReadinessProbe: ([.Health.Log[] | select(.ExitCode == 0) | .End] | first)
+          }' > "$benchmark_dir/go-start-readiness.json"
+          ORDERFLOW_BROWSER=$(command -v google-chrome)
+          export ORDERFLOW_BROWSER
+          "$ORDERFLOW_BROWSER" --version
+          node frontend/scripts/smoke.mjs http://127.0.0.1:5080
+          bash deploy/orderflow-go-smoke.sh http://127.0.0.1:5080 on
+          bash deploy/check-orderflow-container.sh
+          sleep 5
+          docker stats --no-stream --format '{{json .}}' "$service" "$worker" > "$benchmark_dir/service-idle-stats.jsonl"
+          test "$(docker inspect "$service" --format '{{.State.Health.Status}}')" = healthy
+          test "$(docker inspect "$service" --format '{{.HostConfig.ReadonlyRootfs}}')" = true
+          test "$(docker inspect "$service" --format '{{.HostConfig.Memory}}')" -eq 134217728
+          test "$(docker inspect "$service" --format '{{.HostConfig.NanoCpus}}')" -eq 300000000
+          test "$(docker inspect "$service" --format '{{.HostConfig.PidsLimit}}')" -eq 64
+          test "$(docker inspect "$service" --format '{{len .HostConfig.PortBindings}}')" -eq 0
+          start=$(date +%s%N)
+          docker compose stop payments-go
+          end=$(date +%s%N)
+          test "$(docker inspect "$service" --format '{{.State.ExitCode}}:{{.State.OOMKilled}}')" = 0:false
+          docker compose logs --no-color payments-go | grep -F 'payment service stopped'
+          echo "graceful_stop_ms=$(((end - start) / 1000000))" | tee "$benchmark_dir/go-stop-time.txt"
+
+      - name: Restore both databases and check data and privileges
+        run: |
+          docker compose stop api worker web
+          bash deploy/check-orderflow-restore.sh
+
+      - name: Measure JSON envelope and release image sizes
+        run: |
+          docker compose stop postgres rabbitmq
+          bash deploy/orderflow-ci-benchmarks.sh "$RUNNER_TEMP/orderflow-benchmarks"
+
+      - name: Upload benchmark observations
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-benchmarks
+          path: ${{ runner.temp }}/orderflow-benchmarks/
+          retention-days: 7
+
+      - name: Upload Saga test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: payment-saga-results
+          path: ${{ runner.temp }}/payment-saga/*.trx
+
+      - name: Remove isolated CI containers and volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans

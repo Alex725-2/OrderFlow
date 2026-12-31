@@ -9,6 +9,28 @@ public sealed class InventoryConsumer(OrderDbContext db, ILogger<InventoryConsum
 {
     public async Task Consume(ConsumeContext<OrderCreated> context)
     {
+        var ct = context.CancellationToken;
+        if (await db.PaymentSagas.AnyAsync(x => x.OrderId == context.Message.OrderId, ct))
+        {
+            await Task.Delay(1200, ct);
+            var saga = await PaymentSaga.LockAsync(db, context.Message.OrderId, ct);
+            if (saga?.State != PaymentSagaState.PendingInventory) return;
+            var routedOrder = await db.Orders.SingleAsync(x => x.Id == saga.OrderId, ct);
+            var now = await PaymentSaga.NowAsync(db, ct);
+            if (now >= saga.DeadlineAtUtc)
+            {
+                await saga.CancelAsync(routedOrder, context, "deadline_exceeded", now, ct);
+            }
+            else if (routedOrder.ReserveInventory())
+            {
+                saga.InventoryReserved = true;
+                saga.State = PaymentSagaState.AwaitingPayment;
+                await saga.RequestAsync(routedOrder, context, now, ct);
+                await context.Publish(new OrderCacheInvalidationRequested(routedOrder.Id), ct);
+            }
+            await db.SaveChangesAsync(ct);
+            return;
+        }
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == context.Message.OrderId, context.CancellationToken);
         if (order is null || order.Status != OrderStatus.Pending) return;
         await Task.Delay(1200, context.CancellationToken);
@@ -23,6 +45,7 @@ public sealed class PaymentConsumer(OrderDbContext db, ILogger<PaymentConsumer> 
 {
     public async Task Consume(ConsumeContext<InventoryReserved> context)
     {
+        if (await db.PaymentSagas.AnyAsync(x => x.OrderId == context.Message.OrderId, context.CancellationToken)) return;
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == context.Message.OrderId, context.CancellationToken);
         if (order is null || order.Status != OrderStatus.InventoryReserved) return;
         await Task.Delay(1200, context.CancellationToken);
@@ -41,6 +64,7 @@ public sealed class PaymentFaultConsumer(OrderDbContext db, ILogger<PaymentFault
 {
     public async Task Consume(ConsumeContext<Fault<InventoryReserved>> context)
     {
+        if (await db.PaymentSagas.AnyAsync(x => x.OrderId == context.Message.Message.OrderId, context.CancellationToken)) return;
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == context.Message.Message.OrderId, context.CancellationToken);
         if (order is null) return;
         var terminal = context.Message.Exceptions.Any(x => x.ExceptionType == typeof(PaymentDeclinedException).FullName);
@@ -55,6 +79,18 @@ public sealed class InventoryFaultConsumer(OrderDbContext db) : IConsumer<Fault<
 {
     public async Task Consume(ConsumeContext<Fault<OrderCreated>> context)
     {
+        var ct = context.CancellationToken;
+        var saga = await PaymentSaga.LockAsync(db, context.Message.Message.OrderId, ct);
+        if (saga is not null)
+        {
+            if (saga.State != PaymentSagaState.PendingInventory) return;
+            var routedOrder = await db.Orders.SingleAsync(x => x.Id == saga.OrderId, ct);
+            saga.FailOrder(routedOrder, PublicText.InventoryFailed, 0);
+            saga.State = PaymentSagaState.Failed;
+            await context.Publish(new OrderCacheInvalidationRequested(routedOrder.Id), ct);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == context.Message.Message.OrderId, context.CancellationToken);
         if (order is null || !order.Fail(PublicText.InventoryFailed, 0)) return;
         await context.Publish(new OrderCacheInvalidationRequested(order.Id), context.CancellationToken);

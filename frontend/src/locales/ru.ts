@@ -103,6 +103,16 @@ export const ru = {
   customer: "Покупатель",
   created: "Создан",
   paymentAttempts: "Попытки оплаты",
+  paymentNavigation: "Payments — платежи",
+  paymentSubtitle: "Сравните платёжные маршруты и проследите обработку заказа по сохранённым событиям.",
+  paymentRoute: "Платёжный маршрут",
+  goRouteLoading: "Проверяем доступность маршрута Go…",
+  goRouteDisabled: "Маршрут Go отключён в этой среде.",
+  goRouteUnavailable: "Сведения о маршруте Go временно недоступны.",
+  goTransientDescription: "Первая попытка завершится временной ошибкой, вторая — успехом.",
+  goExhaustedDescription: "Все 3 попытки завершатся ошибкой. Резерв товара будет снят.",
+  timelinePaymentRoute: (route: string) => `Маршрут заказа: ${route}.`,
+  openPayments: "Открыть в Payments",
   awaitingResult: "Ожидается результат",
   correlationId: "Идентификатор цепочки",
   timeline: "История событий",
@@ -155,6 +165,11 @@ export const scenarioLabels: Record<Scenario, string> = {
 export const eventLabels: Record<string, string> = {
   OrderCreated: 'Заказ создан', InventoryReserved: 'Товар зарезервирован', PaymentRetried: 'Повторные попытки оплаты',
   PaymentSucceeded: 'Оплата выполнена', OrderCompleted: 'Заказ завершён', InventoryReleased: 'Резерв товара снят', OrderFailed: 'Заказ завершён с ошибкой',
+  GoPaymentAttemptFailed: 'Временная ошибка оплаты Go',
+  GoPaymentRequested: 'Команда оплаты сохранена в Outbox',
+  PaymentCancellationRequested: 'Запрошена отмена платежа',
+  PaymentSucceededAfterCancellation: 'Получен поздний успех оплаты',
+  PaymentCompensationResolved: 'Компенсация подтверждена',
 };
 export const eventLabel = (type: string) => eventLabels[type] ?? 'Событие обработки заказа';
 export const time = (value: string) => new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });

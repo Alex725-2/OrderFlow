@@ -1,3 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup><ProjectReference Include="../OrderFlow.Infrastructure/OrderFlow.Infrastructure.csproj" /><PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.31.1" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.71.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.71.0" PrivateAssets="All" />
+    <Protobuf Include="../../contracts/proto/orderflow/payments/v1/payment.proto" GrpcServices="Client" />
+  </ItemGroup>
 </Project>

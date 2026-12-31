@@ -1,0 +1,215 @@
+{
+  "startedAtUtc": "2026-12-30T11:33:31.688744+00:00",
+  "system": "Windows 10 (10.0.19045, AMD64)",
+  "processor": "Intel64 Family 6 Model 26 Stepping 5, GenuineIntel",
+  "logicalCpuCount": 8,
+  "availableCpuCount": 8,
+  "runtimeCpuCount": 4,
+  "timing": "QueryPerformanceCounter",
+  "fixtureSha256": "f25263768a04d3b9cde5c095037977e1569a0c3c91d2864caecfa4fae2a6fb8a",
+  "operationsPerWorker": 25000,
+  "warmupPerWorker": 8000,
+  "runs": 5,
+  "samples": [
+    {
+      "stack": ".NET",
+      "workers": 1,
+      "run": 1,
+      "runtime": "8.0.34",
+      "throughput": 24921.800374784005,
+      "p50Us": 22.3,
+      "p95Us": 81.2,
+      "p99Us": 150.8
+    },
+    {
+      "stack": "Go",
+      "workers": 1,
+      "run": 1,
+      "p50Us": 22.2,
+      "p95Us": 36.2,
+      "p99Us": 142.5,
+      "runtime": "go1.27.5",
+      "throughput": 28581.044868124773
+    },
+    {
+      "stack": "Go",
+      "workers": 1,
+      "run": 2,
+      "p50Us": 22.6,
+      "p95Us": 41.7,
+      "p99Us": 156.9,
+      "runtime": "go1.27.5",
+      "throughput": 25542.570166972804
+    },
+    {
+      "stack": ".NET",
+      "workers": 1,
+      "run": 2,
+      "runtime": "8.0.34",
+      "throughput": 27697.847943689612,
+      "p50Us": 18.7,
+      "p95Us": 59.400000000000006,
+      "p99Us": 198.10000000000002
+    },
+    {
+      "stack": ".NET",
+      "workers": 1,
+      "run": 3,
+      "runtime": "8.0.34",
+      "throughput": 26344.63823911595,
+      "p50Us": 17.400000000000002,
+      "p95Us": 60.6,
+      "p99Us": 172.20000000000002
+    },
+    {
+      "stack": "Go",
+      "workers": 1,
+      "run": 3,
+      "p50Us": 22.5,
+      "p95Us": 37.4,
+      "p99Us": 137.9,
+      "runtime": "go1.27.5",
+      "throughput": 24595.700789561346
+    },
+    {
+      "stack": "Go",
+      "workers": 1,
+      "run": 4,
+      "p50Us": 22.7,
+      "p95Us": 44,
+      "p99Us": 187.1,
+      "runtime": "go1.27.5",
+      "throughput": 15469.057399175004
+    },
+    {
+      "stack": ".NET",
+      "workers": 1,
+      "run": 4,
+      "runtime": "8.0.34",
+      "throughput": 27288.950802060466,
+      "p50Us": 22.6,
+      "p95Us": 56.5,
+      "p99Us": 186.10000000000002
+    },
+    {
+      "stack": ".NET",
+      "workers": 1,
+      "run": 5,
+      "runtime": "8.0.34",
+      "throughput": 37378.87375958208,
+      "p50Us": 17.2,
+      "p95Us": 57.6,
+      "p99Us": 120
+    },
+    {
+      "stack": "Go",
+      "workers": 1,
+      "run": 5,
+      "p50Us": 22.3,
+      "p95Us": 38.9,
+      "p99Us": 121.6,
+      "runtime": "go1.27.5",
+      "throughput": 34191.13886033549
+    },
+    {
+      "stack": ".NET",
+      "workers": 4,
+      "run": 1,
+      "runtime": "8.0.34",
+      "throughput": 83073.85215612368,
+      "p50Us": 35.2,
+      "p95Us": 72.9,
+      "p99Us": 139.20000000000002
+    },
+    {
+      "stack": "Go",
+      "workers": 4,
+      "run": 1,
+      "p50Us": 22.9,
+      "p95Us": 44.5,
+      "p99Us": 239.9,
+      "runtime": "go1.27.5",
+      "throughput": 48414.99239957242
+    },
+    {
+      "stack": "Go",
+      "workers": 4,
+      "run": 2,
+      "p50Us": 24.3,
+      "p95Us": 46.7,
+      "p99Us": 241.5,
+      "runtime": "go1.27.5",
+      "throughput": 35014.303518058645
+    },
+    {
+      "stack": ".NET",
+      "workers": 4,
+      "run": 2,
+      "runtime": "8.0.34",
+      "throughput": 54620.28035715983,
+      "p50Us": 54.7,
+      "p95Us": 92.4,
+      "p99Us": 268.90000000000003
+    },
+    {
+      "stack": ".NET",
+      "workers": 4,
+      "run": 3,
+      "runtime": "8.0.34",
+      "throughput": 65746.22823750536,
+      "p50Us": 34.1,
+      "p95Us": 92.30000000000001,
+      "p99Us": 256.2
+    },
+    {
+      "stack": "Go",
+      "workers": 4,
+      "run": 3,
+      "p50Us": 22.6,
+      "p95Us": 36.9,
+      "p99Us": 142.5,
+      "runtime": "go1.27.5",
+      "throughput": 69779.44879399132
+    },
+    {
+      "stack": "Go",
+      "workers": 4,
+      "run": 4,
+      "p50Us": 23,
+      "p95Us": 40.5,
+      "p99Us": 206.9,
+      "runtime": "go1.27.5",
+      "throughput": 35863.46106140854
+    },
+    {
+      "stack": ".NET",
+      "workers": 4,
+      "run": 4,
+      "runtime": "8.0.34",
+      "throughput": 81122.76502726212,
+      "p50Us": 42.800000000000004,
+      "p95Us": 75.10000000000001,
+      "p99Us": 111.30000000000001
+    },
+    {
+      "stack": ".NET",
+      "workers": 4,
+      "run": 5,
+      "runtime": "8.0.34",
+      "throughput": 85931.33107030309,
+      "p50Us": 34.6,
+      "p95Us": 72.5,
+      "p99Us": 124.10000000000001
+    },
+    {
+      "stack": "Go",
+      "workers": 4,
+      "run": 5,
+      "p50Us": 22.4,
+      "p95Us": 37.1,
+      "p99Us": 199.1,
+      "runtime": "go1.27.5",
+      "throughput": 89327.30731318198
+    }
+  ]
+}

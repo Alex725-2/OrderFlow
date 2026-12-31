@@ -14,6 +14,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Services.AddOrderDatabase(builder.Configuration);
+builder.Services.AddSingleton(PaymentRouting.Read(builder.Configuration));
+builder.Services.AddSingleton<PaymentStatusGateway>();
+builder.Services.AddSingleton<DiagnosticsSnapshot>();
+builder.Services.AddHttpClient("diagnostics", client => client.MaxResponseContentBufferSize = 4096)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = context => {
     var status = context.ProblemDetails.Status ?? context.HttpContext.Response.StatusCode;
@@ -27,6 +32,8 @@ builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
     // Global limits intentionally avoid trusting spoofable client IP headers behind proxies.
     o.AddFixedWindowLimiter("read", x => { x.PermitLimit = 600; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
+    o.AddFixedWindowLimiter("health", x => { x.PermitLimit = 90; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
+    o.AddFixedWindowLimiter("create-go", x => { x.PermitLimit = 10; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
     o.AddFixedWindowLimiter("create", x => { x.PermitLimit = 20; x.Window = TimeSpan.FromMinutes(1); x.QueueLimit = 0; });
 });
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 4096);
@@ -56,14 +63,19 @@ app.UseStatusCodePages(async context => {
 });
 app.UseRateLimiter();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
-app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
+app.MapGet("/health/live", () => Results.Ok(new { status = "alive" })).RequireRateLimiting("health");
 app.MapGet("/health/ready", async (OrderDbContext db, CancellationToken ct) =>
-    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
+    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503)).RequireRateLimiting("health");
 var api = app.MapGroup("/api").RequireRateLimiting("read");
 api.MapGet("/redis/stats", RedisStatsEndpoint.GetAsync);
 api.MapGet("/redis/mode", RedisStatsEndpoint.GetMode);
-api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode);
+if (RedisStatsEndpoint.CanChangeMode(app.Environment, app.Configuration))
+    api.MapPut("/redis/mode", RedisStatsEndpoint.SetMode).RequireRateLimiting("health");
+api.MapGet("/diagnostics", async (DiagnosticsSnapshot snapshot, CancellationToken ct) =>
+    Results.Ok(await snapshot.ReadAsync(ct)));
 api.MapGet("/products", () => Catalog.Products);
+api.MapPaymentEndpoints(app.Environment.IsDevelopment() &&
+    app.Configuration.GetValue("Payments:EnableLocalCancellation", false));
 api.MapGet("/orders", async (OrderDbContext db, RedisOrderCache cache, RedisCacheKeys keys,
     IOptions<RedisCacheOptions> redis, int? page, int? pageSize, OrderStatus? status, CancellationToken ct) => {
     var (p, size) = RedisCacheKeys.NormalizeOrdersList(page, pageSize);
@@ -90,7 +102,11 @@ api.MapPost("/orders", async (CreateOrderRequest request, HttpContext http, Orde
     if (errors.Count > 0) return Results.ValidationProblem(errors, title: PublicText.ValidationTitle);
     static bool Matches(Order o, CreateOrderRequest r) => o.CustomerName == r.CustomerName.Trim() && o.ProductId == r.ProductId && o.Quantity == r.Quantity && o.Scenario == r.Scenario;
     var previous = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.RequestId == requestId, ct);
-    if (previous is not null) return Matches(previous, request) ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
+    if (previous is not null)
+        return Matches(previous, request) && !await db.PaymentSagas.AnyAsync(x => x.OrderId == previous.Id, ct)
+            ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
+    if (await db.PaymentAdmissions.AnyAsync(x => x.RequestId == requestId, ct))
+        return Results.Conflict(new { detail = PublicText.IdempotencyConflict });
     var product = Catalog.Products.Single(x => x.Id == request.ProductId);
     var order = new Order { RequestId = requestId, CustomerName = request.CustomerName.Trim(), ProductId = product.Id, ProductName = product.Name, Quantity = request.Quantity, UnitPrice = product.Price, Scenario = request.Scenario };
     order.Record("OrderCreated", PublicText.OrderCreated);
@@ -102,7 +118,8 @@ api.MapPost("/orders", async (CreateOrderRequest request, HttpContext http, Orde
     {
         db.ChangeTracker.Clear();
         previous = await db.Orders.AsNoTracking().SingleAsync(x => x.RequestId == requestId, ct);
-        return Matches(previous, request) ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
+        return Matches(previous, request) && !await db.PaymentSagas.AnyAsync(x => x.OrderId == previous.Id, ct)
+            ? Results.Ok(PublicText.ForDisplay(previous)) : Results.Conflict(new { detail = PublicText.IdempotencyConflict });
     }
     logger.LogInformation("Created order {OrderId} with scenario {Scenario}", order.Id, order.Scenario);
     return Results.Created($"/api/orders/{order.Id}", order);

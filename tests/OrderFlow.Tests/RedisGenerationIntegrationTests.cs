@@ -176,6 +176,9 @@ public sealed class RedisGenerationIntegrationTests
             Assert.Equal(loads, total.GetProperty("postgreSqlLoads").GetInt64());
         }
 
+        var ready = await client.GetFromJsonAsync<JsonElement>("/api/redis/stats");
+        Assert.True(ready.GetProperty("available").GetBoolean());
+        Assert.True(ready.GetProperty("canChangeMode").GetBoolean());
         await ReadDashboardAsync();
         await ReadDashboardAsync();
         await AssertStatsAsync("enabled", "closed", 1, 0, 0, 1);
@@ -243,14 +246,17 @@ public sealed class RedisGenerationIntegrationTests
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
+            builder.UseEnvironment("Development");
             builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:Database"] = Environment.GetEnvironmentVariable("TEST_DATABASE")
                         ?? throw new InvalidOperationException("Задайте TEST_DATABASE для изолированной базы PostgreSQL."),
                     ["RabbitMq:Username"] = "unused", ["RabbitMq:Password"] = "unused",
-                    ["Redis:Enabled"] = "true", ["Redis:ConnectionString"] = redis.ConnectionString,
+                    ["Redis:EnableDemoModeChanges"] = "true", ["Redis:Enabled"] = "true", ["Redis:ConnectionString"] = redis.ConnectionString,
                     ["Redis:KeyPrefix"] = redis.KeyPrefix, ["Redis:DashboardTtlSeconds"] = "60",
+                    // The first PostgreSQL query compiles the EF model in this test host.
+                    ["Redis:LockTtlMs"] = "15000",
                     ["Redis:OperationTimeoutMs"] = "2000", ["Redis:BypassSeconds"] = "60"
                 }));
             return base.CreateHost(builder);

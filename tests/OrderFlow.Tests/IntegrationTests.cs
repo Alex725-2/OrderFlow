@@ -38,6 +38,8 @@ public sealed class IntegrationTests
     private static Dictionary<string, string?> Settings() => new() {
         ["ConnectionStrings:Database"] = Environment.GetEnvironmentVariable("TEST_DATABASE") ?? throw new InvalidOperationException("Set TEST_DATABASE to a dedicated migrated database."),
         ["RabbitMq:Host"] = Environment.GetEnvironmentVariable("TEST_RABBIT_HOST") ?? "localhost",
+        ["RabbitMq:Port"] = Environment.GetEnvironmentVariable("TEST_RABBIT_PORT"),
+        ["RabbitMq:VirtualHost"] = Environment.GetEnvironmentVariable("TEST_RABBIT_VHOST") ?? "/",
         ["RabbitMq:Username"] = Environment.GetEnvironmentVariable("TEST_RABBIT_USER") ?? throw new InvalidOperationException("Set TEST_RABBIT_USER."),
         ["RabbitMq:Password"] = Environment.GetEnvironmentVariable("TEST_RABBIT_PASSWORD") ?? throw new InvalidOperationException("Set TEST_RABBIT_PASSWORD.")
     };

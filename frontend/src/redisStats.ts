@@ -27,6 +27,7 @@ export interface RedisMetrics {
 export interface RedisStats {
   enabled: boolean;
   mode: RedisMode;
+  canChangeMode?: boolean;
   available: boolean | null;
   circuitBreaker: 'disabled' | 'open' | 'closed';
   metricsScope: string;
