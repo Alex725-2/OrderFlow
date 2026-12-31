@@ -1,0 +1,56 @@
+name: Package OrderFlow.Go 37cb149
+on:
+  push:
+    branches: [release/orderflow-go-37cb149]
+    paths: [.github/workflows/orderflow-release-package.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RELEASE_SHA: 37cb149b7bb061b1e4812f34b8d6beda94cdc2c9
+      POSTGRES_PASSWORD: local_ci_only_pg
+      RABBITMQ_PASSWORD: local_ci_only_amqp
+      PAYMENTS_MIGRATOR_URL: postgres://migrator:local_ci_only@postgres/orderflow_payments
+      PAYMENTS_DATABASE_URL: postgres://app:local_ci_only@postgres/orderflow_payments
+      PAYMENTS_AMQP_URL: amqp://app:local_ci_only@rabbitmq/%2F
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 37cb149b7bb061b1e4812f34b8d6beda94cdc2c9
+          persist-credentials: false
+      - name: Build and verify image package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          bundle="$RUNNER_TEMP/release"
+          mkdir "$bundle"
+          cat >"$bundle/images.yaml" <<YAML
+          services:
+            migrate: {image: orderflow-api:$RELEASE_SHA}
+            api: {image: orderflow-api:$RELEASE_SHA}
+            worker: {image: orderflow-worker:$RELEASE_SHA}
+            web: {image: orderflow-web:$RELEASE_SHA}
+            payments-go-migrate: {image: orderflow-payments-go:$RELEASE_SHA}
+            payments-go: {image: orderflow-payments-go:$RELEASE_SHA}
+          YAML
+          compose=(docker compose -f compose.yaml -f compose.payments.yaml -f "$bundle/images.yaml")
+          "${compose[@]}" config --quiet
+          "${compose[@]}" build api worker web payments-go
+          images=("orderflow-api:$RELEASE_SHA" "orderflow-worker:$RELEASE_SHA" "orderflow-web:$RELEASE_SHA" "orderflow-payments-go:$RELEASE_SHA")
+          docker image inspect --format '{{index .RepoTags 0}} {{.Id}} {{.Os}}/{{.Architecture}} {{.Size}}' "${images[@]}" >"$bundle/image-manifest.txt"
+          git rev-parse 'HEAD^{tree}' >"$bundle/source-tree"
+          docker image save "${images[@]}" | gzip >"$bundle/images.tar.gz"
+          cd "$bundle"
+          sha256sum images.yaml image-manifest.txt source-tree images.tar.gz >SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orderflow-release-37cb149
+          path: ${{ runner.temp }}/release/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
